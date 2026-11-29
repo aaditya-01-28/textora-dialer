@@ -555,6 +555,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                         repName: _currentUser?.fullName,
                         repEmail: _currentUser?.email,
                         repPhone: _currentUser?.phoneNumber,
+                        companyName: _currentUser?.tenantName,
+                        customTemplate: _currentUser?.whatsappPitchTemplate,
                       );
                       _telephony.openWhatsApp(rawPhone: call.phoneNumber, message: pitch);
                     },

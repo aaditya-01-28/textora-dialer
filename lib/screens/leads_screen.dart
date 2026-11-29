@@ -286,6 +286,8 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
       repEmail: widget.user.email,
       repPhone: widget.user.phoneNumber,
       contactName: lead.contactName,
+      companyName: widget.user.tenantName,
+      customTemplate: widget.user.whatsappPitchTemplate,
     );
     await _telephony.openWhatsApp(rawPhone: lead.phoneNumber, message: pitch);
   }

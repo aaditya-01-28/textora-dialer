@@ -31,6 +31,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Timer? _profileSyncTimer;
   Timer? _inboundPollTimer;
   bool _isInboundDialogOpen = false;
+  bool _isAppForeground = true;
+  DateTime _lastInteractionAt = DateTime.now();
+
+  bool get _isDeviceActive =>
+      _isAppForeground &&
+      DateTime.now().difference(_lastInteractionAt) < const Duration(minutes: 5);
 
   @override
   void initState() {
@@ -49,8 +55,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _isCheckingInbound = false;
 
   void _startInboundPolling() {
-    _inboundPollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted && !_isInboundDialogOpen) {
+    _inboundPollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && !_isInboundDialogOpen && _isDeviceActive) {
         _checkInboundCalls(delayMs: 0);
       }
     });
@@ -58,7 +64,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    final isForeground = state == AppLifecycleState.resumed;
+    _isAppForeground = isForeground;
+    AgendaReminderService().setPaused(!isForeground);
+    if (isForeground) {
+      _lastInteractionAt = DateTime.now();
       _refreshProfile();
       _checkForUpdates();
       _handleResumeCallChecks();
@@ -226,9 +236,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   void _startProfileSync() {
-    // Check for profile changes (phone, language, etc.) every 20 seconds
-    _profileSyncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      _refreshProfile();
+    // Check for profile/branding changes every 2 minutes while active
+    _profileSyncTimer = Timer.periodic(const Duration(seconds: 120), (_) {
+      if (_isDeviceActive) {
+        _refreshProfile();
+      }
     });
   }
 
@@ -383,7 +395,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
     ];
 
-    return Scaffold(
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _lastInteractionAt = DateTime.now(),
+      onPointerMove: (_) => _lastInteractionAt = DateTime.now(),
+      child: Scaffold(
       body: IndexedStack(
         index: _currentIndex,
         children: screens,
@@ -450,6 +466,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             );
           },
         ),
+      ),
       ),
     );
   }

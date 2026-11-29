@@ -27,6 +27,17 @@ class StorageService {
   static const String _keyCallQueue = 'offline_call_queue';
   static const String _defaultUrl = 'https://crm.textorasms.com';
 
+  static bool isAllowedBaseUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    if (uri.scheme == 'https') return true;
+    if (uri.scheme == 'http') {
+      final host = uri.host.toLowerCase();
+      return host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2';
+    }
+    return false;
+  }
+
   Future<void> saveToken(String token) async {
     _cachedToken = token;
     try {
@@ -34,7 +45,7 @@ class StorageService {
     } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyToken, token);
+      await prefs.remove(_keyToken);
     } catch (_) {}
   }
 
@@ -54,6 +65,10 @@ class StorageService {
       final prefVal = prefs.getString(_keyToken);
       if (prefVal != null && prefVal.isNotEmpty) {
         _cachedToken = prefVal;
+        try {
+          await _secureStorage.write(key: _keyToken, value: prefVal);
+          await prefs.remove(_keyToken);
+        } catch (_) {}
         return prefVal;
       }
     } catch (_) {}
@@ -67,7 +82,7 @@ class StorageService {
     } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyRefreshToken, token);
+      await prefs.remove(_keyRefreshToken);
     } catch (_) {}
   }
 
@@ -87,6 +102,10 @@ class StorageService {
       final prefVal = prefs.getString(_keyRefreshToken);
       if (prefVal != null && prefVal.isNotEmpty) {
         _cachedRefreshToken = prefVal;
+        try {
+          await _secureStorage.write(key: _keyRefreshToken, value: prefVal);
+          await prefs.remove(_keyRefreshToken);
+        } catch (_) {}
         return prefVal;
       }
     } catch (_) {}
@@ -101,7 +120,7 @@ class StorageService {
     } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_keyUser, raw);
+      await prefs.remove(_keyUser);
     } catch (_) {}
   }
 
@@ -115,6 +134,12 @@ class StorageService {
       try {
         final prefs = await SharedPreferences.getInstance();
         raw = prefs.getString(_keyUser);
+        if (raw != null && raw.isNotEmpty) {
+          try {
+            await _secureStorage.write(key: _keyUser, value: raw);
+            await prefs.remove(_keyUser);
+          } catch (_) {}
+        }
       } catch (_) {}
     }
     if (raw == null || raw.isEmpty) return null;
@@ -129,6 +154,9 @@ class StorageService {
 
   Future<void> saveBaseUrl(String url) async {
     final trimmed = url.trim().replaceAll(RegExp(r'/+$'), '');
+    if (!isAllowedBaseUrl(trimmed)) {
+      throw ArgumentError('Server URL must use HTTPS (or localhost for local development).');
+    }
     try {
       await _secureStorage.write(key: _keyBaseUrl, value: trimmed);
     } catch (_) {}
@@ -149,7 +177,10 @@ class StorageService {
         url = prefs.getString(_keyBaseUrl);
       } catch (_) {}
     }
-    if (url == null || url.contains('192.168.') || url.contains('workers.dev')) {
+    if (url == null ||
+        url.contains('192.168.') ||
+        url.contains('workers.dev') ||
+        !isAllowedBaseUrl(url)) {
       return _defaultUrl;
     }
     return url;
@@ -169,6 +200,8 @@ class StorageService {
       await prefs.remove(_keyToken);
       await prefs.remove(_keyRefreshToken);
       await prefs.remove(_keyUser);
+      await prefs.remove(_keyCallQueue);
+      await prefs.remove(_keyProcessedInboundCalls);
     } catch (_) {}
   }
 

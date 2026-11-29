@@ -3,8 +3,13 @@ import 'package:flutter/services.dart';
 import 'models/user_profile.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
+import 'services/agenda_reminder_service.dart';
+import 'services/api_service.dart';
 import 'services/storage_service.dart';
+import 'services/telephony_service.dart';
 import 'services/theme_service.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -28,6 +33,17 @@ void main() async {
   final token = await storage.getToken();
   final user = await storage.getUserProfile();
 
+  ApiService().onSessionExpired = () async {
+    AgendaReminderService().stopListening();
+    TelephonyService().stopPushToDialListener();
+    TelephonyService().clearCaches();
+    await TelephonyService().clearCallState();
+    appNavigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
+  };
+
   runApp(TextoraDialerApp(initialUser: token != null ? user : null));
 }
 
@@ -42,6 +58,7 @@ class TextoraDialerApp extends StatelessWidget {
       valueListenable: ThemeService().themeModeNotifier,
       builder: (context, currentMode, _) {
         return MaterialApp(
+          navigatorKey: appNavigatorKey,
           title: 'Textora Dialer',
           debugShowCheckedModeBanner: false,
           themeMode: currentMode,

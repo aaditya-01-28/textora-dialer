@@ -13,6 +13,11 @@ class UserProfile {
   final int? dealsCount;
   final String? createdAt;
   final String? avatarUrl;
+  final String? brandLogoUrl;
+  final String? brandPrimaryColor;
+  final String? whatsappPitchTemplate;
+  final String? subscriptionStatus;
+  final int? maxUsers;
 
   UserProfile({
     required this.id,
@@ -29,6 +34,11 @@ class UserProfile {
     this.dealsCount,
     this.createdAt,
     this.avatarUrl,
+    this.brandLogoUrl,
+    this.brandPrimaryColor,
+    this.whatsappPitchTemplate,
+    this.subscriptionStatus,
+    this.maxUsers,
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -40,7 +50,7 @@ class UserProfile {
       fullName: json['fullName']?.toString() ?? '',
       email: json['email']?.toString() ?? '',
       role: json['role']?.toString() ?? '',
-      tenantName: json['tenantName']?.toString() ?? tenantObj?['name']?.toString() ?? 'Textora',
+      tenantName: json['tenantName']?.toString() ?? tenantObj?['name']?.toString() ?? 'Textora Engage',
       phoneNumber: json['phoneNumber']?.toString(),
       planTier: tenantObj?['planTier']?.toString() ?? json['planTier']?.toString(),
       language: json['language']?.toString() ?? 'en',
@@ -62,6 +72,14 @@ class UserProfile {
               : null,
       createdAt: json['createdAt']?.toString(),
       avatarUrl: json['avatarUrl']?.toString() ?? json['avatar_url']?.toString(),
+      brandLogoUrl: tenantObj?['brandLogoUrl']?.toString() ?? json['brandLogoUrl']?.toString(),
+      brandPrimaryColor: tenantObj?['brandPrimaryColor']?.toString() ?? json['brandPrimaryColor']?.toString(),
+      whatsappPitchTemplate:
+          tenantObj?['whatsappPitchTemplate']?.toString() ?? json['whatsappPitchTemplate']?.toString(),
+      subscriptionStatus: tenantObj?['subscriptionStatus']?.toString() ?? json['subscriptionStatus']?.toString(),
+      maxUsers: (tenantObj?['maxUsers'] is num)
+          ? (tenantObj!['maxUsers'] as num).toInt()
+          : (json['maxUsers'] is num ? (json['maxUsers'] as num).toInt() : null),
     );
   }
 
@@ -81,6 +99,11 @@ class UserProfile {
       if (dealsCount != null) 'dealsCount': dealsCount,
       if (createdAt != null) 'createdAt': createdAt,
       if (avatarUrl != null) 'avatarUrl': avatarUrl,
+      if (brandLogoUrl != null) 'brandLogoUrl': brandLogoUrl,
+      if (brandPrimaryColor != null) 'brandPrimaryColor': brandPrimaryColor,
+      if (whatsappPitchTemplate != null) 'whatsappPitchTemplate': whatsappPitchTemplate,
+      if (subscriptionStatus != null) 'subscriptionStatus': subscriptionStatus,
+      if (maxUsers != null) 'maxUsers': maxUsers,
     };
   }
 

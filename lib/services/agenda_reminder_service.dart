@@ -23,7 +23,15 @@ class AgendaReminderService {
 
   Timer? _timer;
   bool _isRunning = false;
+  bool _isPaused = false;
   bool _permissionChecked = false;
+
+  void setPaused(bool paused) {
+    _isPaused = paused;
+    if (!paused && _isRunning) {
+      _checkReminders();
+    }
+  }
 
   final Set<String> _notified5MinIds = {};
   final Set<String> _notifiedNowIds = {};
@@ -90,11 +98,13 @@ class AgendaReminderService {
     _ensureNotificationPermission();
     _checkPendingOpenAgendaIntent();
 
-    // Run first check immediately, then poll every 20 seconds
+    // Run first check immediately, then poll every 30 seconds while active
     _checkReminders();
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      _checkReminders();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_isPaused) {
+        _checkReminders();
+      }
     });
   }
 

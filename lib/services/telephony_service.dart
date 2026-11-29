@@ -158,12 +158,14 @@ class TelephonyService {
     } catch (_) {}
   }
 
-  /// Build Dynamic WhatsApp Pitch matching official company template
+  /// Build Dynamic WhatsApp Pitch (supports per-tenant template or neutral company fallback)
   static String buildWAPitch({
     String? repName,
     String? repEmail,
     String? repPhone,
     String? contactName,
+    String? companyName,
+    String? customTemplate,
   }) {
     final name = (repName != null && repName.trim().isNotEmpty) ? repName.trim() : 'Sales Team';
     final email = (repEmail != null && repEmail.trim().isNotEmpty) ? repEmail.trim() : '';
@@ -174,26 +176,28 @@ class TelephonyService {
     final greetingTarget = (contactName != null && contactName.trim().isNotEmpty)
         ? contactName.trim()
         : 'Sir';
+    final orgName = (companyName != null && companyName.trim().isNotEmpty)
+        ? companyName.trim()
+        : 'our team';
+
+    if (customTemplate != null && customTemplate.trim().isNotEmpty) {
+      return customTemplate
+          .replaceAll('{{contactName}}', greetingTarget)
+          .replaceAll('{{repName}}', name)
+          .replaceAll('{{repEmail}}', email)
+          .replaceAll('{{repPhone}}', phone)
+          .replaceAll('{{companyName}}', orgName);
+    }
+
     final emailLine = email.isNotEmpty ? '📧 $email\n' : '';
     final phoneLine = phone.isNotEmpty ? '📱 $phone\n\n' : '\n';
 
     return 'Hello $greetingTarget 👋\n'
-        'This is $name from Textora Technologies Pvt Ltd.\n\n'
-        'Looking to grow your business faster and reach more customers instantly? 🚀\n'
-        'We offer smart messaging solutions to boost sales, engagement, and brand visibility 📈\n\n'
-        '✨ Our Services:\n'
-        '📲 Business WhatsApp API – Official & automated messaging\n'
-        '💬 Virtual WhatsApp – Bulk & personalised campaigns\n'
-        '📩 RCS Messaging – Rich, interactive messages\n'
-        '🔐 Transactional SMS – OTPs, alerts & notifications\n'
-        '📢 Promotional SMS – Offers, campaigns & branding\n'
-        '📞 Voice SMS – Automated voice calls at scale\n'
-        '🌐Website development: Build Premium Websites That Grow Your Business\n\n'
-        '📢 Reach customers instantly | Improve response rate | Increase conversions\n\n'
-        '📞 For details & free demo:\n'
+        'This is $name from $orgName.\n\n'
+        'Thank you for connecting with us! Let me know a convenient time for a quick demo or call.\n\n'
+        '📞 Contact Details:\n'
         '$name\n'
         '$emailLine'
-        'https://textorasms.com\n'
         '$phoneLine'
         'Reply YES to get started 👍';
   }
@@ -337,7 +341,7 @@ class TelephonyService {
     if (!force &&
         _cachedLeadBySuffix.isNotEmpty &&
         _lastLeadCacheTime != null &&
-        now.difference(_lastLeadCacheTime!).inSeconds < 60) {
+        now.difference(_lastLeadCacheTime!).inSeconds < 180) {
       return;
     }
     try {
@@ -370,7 +374,7 @@ class TelephonyService {
     if (!force &&
         _cachedServerCalls.length >= (limit > 150 ? limit : 0) &&
         _lastServerCallsTime != null &&
-        now.difference(_lastServerCallsTime!).inSeconds < 20) {
+        now.difference(_lastServerCallsTime!).inSeconds < 45) {
       return;
     }
     try {
