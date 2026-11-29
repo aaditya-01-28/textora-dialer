@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../models/user_profile.dart';
+import '../services/agenda_reminder_service.dart';
 import '../services/storage_service.dart';
 import '../services/telephony_service.dart';
 import 'login_screen.dart';
@@ -68,6 +69,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
 
     if (confirm == true) {
+      AgendaReminderService().stopListening();
+      _telephony.stopPushToDialListener();
+      _telephony.clearCaches();
+      await _telephony.clearCallState();
       await _storage.clearAuth();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(

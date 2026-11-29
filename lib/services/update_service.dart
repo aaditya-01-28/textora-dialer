@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -14,6 +15,7 @@ class AppUpdateInfo {
   final List<String> releaseNotes;
   final bool isMandatory;
   final int minSupportedBuild;
+  final String? expectedSha256;
 
   AppUpdateInfo({
     required this.latestVersion,
@@ -22,6 +24,7 @@ class AppUpdateInfo {
     required this.releaseNotes,
     this.isMandatory = false,
     this.minSupportedBuild = 1,
+    this.expectedSha256,
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
@@ -43,6 +46,7 @@ class AppUpdateInfo {
       minSupportedBuild: json['minSupportedBuild'] is int
           ? json['minSupportedBuild']
           : int.tryParse(json['minSupportedBuild']?.toString() ?? '1') ?? 1,
+      expectedSha256: json['sha256']?.toString().trim().toLowerCase(),
     );
   }
 }
@@ -52,10 +56,25 @@ class UpdateService {
   factory UpdateService() => _instance;
   UpdateService._internal();
 
+  static const MethodChannel _platformChannel =
+      MethodChannel('com.textoratech.textora_dialer/telephony');
+
   final StorageService _storage = StorageService();
+
+  static bool isTrustedDownloadUrl(String rawUrl, String baseUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return false;
+    }
+    final baseHost = Uri.tryParse(baseUrl)?.host.toLowerCase();
+    final downloadHost = uri.host.toLowerCase();
+    return downloadHost == 'crm.textorasms.com' ||
+        (baseHost != null && baseHost.isNotEmpty && downloadHost == baseHost);
+  }
 
   /// Check if an update is available on the server
   Future<AppUpdateInfo?> checkForUpdate() async {
+    if (!Platform.isAndroid) return null;
     try {
       final baseUrl = await _storage.getBaseUrl();
       final url = Uri.parse('$baseUrl/api/app/version');
@@ -71,13 +90,25 @@ class UpdateService {
       }
 
       final data = jsonDecode(res.body);
-      final updateInfo = AppUpdateInfo.fromJson(data);
+      final parsed = AppUpdateInfo.fromJson(data);
+      if (!isTrustedDownloadUrl(parsed.downloadUrl, baseUrl)) {
+        return null;
+      }
 
       final packageInfo = await PackageInfo.fromPlatform();
       final currentBuild = int.tryParse(packageInfo.buildNumber) ?? 1;
+      final forceMandatory = parsed.isMandatory || currentBuild < parsed.minSupportedBuild;
 
-      if (updateInfo.buildNumber > currentBuild) {
-        return updateInfo;
+      if (parsed.buildNumber > currentBuild) {
+        return AppUpdateInfo(
+          latestVersion: parsed.latestVersion,
+          buildNumber: parsed.buildNumber,
+          downloadUrl: parsed.downloadUrl,
+          releaseNotes: parsed.releaseNotes,
+          isMandatory: forceMandatory,
+          minSupportedBuild: parsed.minSupportedBuild,
+          expectedSha256: parsed.expectedSha256,
+        );
       }
       return null;
     } catch (e) {
@@ -145,80 +176,89 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     });
 
     try {
+      final baseUrl = await StorageService().getBaseUrl();
+      if (!UpdateService.isTrustedDownloadUrl(widget.info.downloadUrl, baseUrl)) {
+        throw Exception('Untrusted update download URL');
+      }
+
       final client = http.Client();
-      final request = http.Request('GET', Uri.parse(widget.info.downloadUrl));
-      final response = await client.send(request);
+      try {
+        final request = http.Request('GET', Uri.parse(widget.info.downloadUrl));
+        final response = await client.send(request).timeout(const Duration(seconds: 25));
 
-      if (response.statusCode != 200) {
-        throw Exception('Server returned status ${response.statusCode}');
-      }
+        if (response.statusCode != 200) {
+          throw Exception('Server returned status ${response.statusCode}');
+        }
 
-      final totalBytes = response.contentLength ?? 0;
-      int receivedBytes = 0;
+        final totalBytes = response.contentLength ?? 0;
+        int receivedBytes = 0;
 
-      final tempDir = await getTemporaryDirectory();
-      final apkFile = File('${tempDir.path}/textora-dialer-update.apk');
+        final tempDir = await getTemporaryDirectory();
+        final apkFile = File('${tempDir.path}/textora-dialer-update.apk');
 
-      if (await apkFile.exists()) {
-        await apkFile.delete();
-      }
+        if (await apkFile.exists()) {
+          await apkFile.delete();
+        }
 
-      final sink = apkFile.openWrite();
+        final sink = apkFile.openWrite();
+        try {
+          await response.stream.listen(
+            (chunk) {
+              sink.add(chunk);
+              receivedBytes += chunk.length;
+              if (mounted && totalBytes > 0) {
+                setState(() {
+                  _progress = receivedBytes / totalBytes;
+                  final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+                  final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+                  _downloadStatus = 'Downloading: $mbReceived MB / $mbTotal MB (${(_progress * 100).toInt()}%)';
+                });
+              }
+            },
+            cancelOnError: true,
+          ).asFuture();
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
 
-      await response.stream.listen(
-        (chunk) {
-          sink.add(chunk);
-          receivedBytes += chunk.length;
-          if (mounted && totalBytes > 0) {
-            setState(() {
-              _progress = receivedBytes / totalBytes;
-              final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
-              final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
-              _downloadStatus = 'Downloading: $mbReceived MB / $mbTotal MB (${(_progress * 100).toInt()}%)';
-            });
+        final expectedSha = widget.info.expectedSha256;
+        if (expectedSha != null && expectedSha.isNotEmpty) {
+          final actualSha = await UpdateService._platformChannel
+              .invokeMethod<String>('computeFileSha256', {'path': apkFile.path});
+          if (actualSha == null || actualSha.toLowerCase() != expectedSha.toLowerCase()) {
+            if (await apkFile.exists()) await apkFile.delete();
+            throw Exception('Update integrity check failed (SHA-256 mismatch).');
           }
-        },
-        onError: (err) {
-          sink.close();
-          client.close();
+        }
+
+        if (!mounted) return;
+
+        setState(() {
+          _downloadStatus = 'Download complete! Launching installer...';
+          _progress = 1.0;
+        });
+
+        // Launch the Android native package installer
+        final openResult = await OpenFilex.open(
+          apkFile.path,
+          type: 'application/vnd.android.package-archive',
+        );
+
+        if (openResult.type != ResultType.done) {
           if (mounted) {
             setState(() {
               _isDownloading = false;
-              _errorMessage = 'Download interrupted: $err';
+              _errorMessage = 'Could not open package installer: ${openResult.message}';
             });
           }
-        },
-        cancelOnError: true,
-      ).asFuture();
-
-      await sink.flush();
-      await sink.close();
-      client.close();
-
-      if (!mounted) return;
-
-      setState(() {
-        _downloadStatus = 'Download complete! Launching installer...';
-        _progress = 1.0;
-      });
-
-      // Launch the Android native package installer
-      final openResult = await OpenFilex.open(
-        apkFile.path,
-        type: 'application/vnd.android.package-archive',
-      );
-
-      if (openResult.type != ResultType.done) {
-        if (mounted) {
-          setState(() {
-            _isDownloading = false;
-            _errorMessage = 'Could not open package installer: ${openResult.message}';
-          });
+        } else {
+          if (mounted) {
+            Navigator.of(context).pop();
+          }
         }
-      } else {
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
+      } finally {
+        client.close();
       }
     } catch (e) {
       if (mounted) {

@@ -12,6 +12,12 @@ class CallSyncItem {
   final String? leadCompanyName;
   final String? leadStatus;
   final bool isInterested;
+  final int? rnrAttempt;
+  final bool needsDisposeSync;
+  final String? callbackDatetime;
+  final String? demoDatetime;
+  final String? decisionMakerName;
+  final String? meetingLink;
   bool isSynced;
 
   CallSyncItem({
@@ -28,6 +34,12 @@ class CallSyncItem {
     this.leadCompanyName,
     this.leadStatus,
     this.isInterested = false,
+    this.rnrAttempt,
+    this.needsDisposeSync = false,
+    this.callbackDatetime,
+    this.demoDatetime,
+    this.decisionMakerName,
+    this.meetingLink,
     this.isSynced = false,
   });
 
@@ -47,6 +59,12 @@ class CallSyncItem {
       leadCompanyName: leadMap?['companyName']?.toString() ?? json['leadCompanyName']?.toString(),
       leadStatus: leadMap?['status']?.toString() ?? json['leadStatus']?.toString(),
       isInterested: json['isInterested'] == true,
+      rnrAttempt: json['rnrAttempt'] is num ? (json['rnrAttempt'] as num).toInt() : null,
+      needsDisposeSync: json['needsDisposeSync'] == true,
+      callbackDatetime: json['callbackDatetime']?.toString(),
+      demoDatetime: json['demoDatetime']?.toString(),
+      decisionMakerName: json['decisionMakerName']?.toString(),
+      meetingLink: json['meetingLink']?.toString(),
       isSynced: json['isSynced'] ?? false,
     );
   }
@@ -66,6 +84,12 @@ class CallSyncItem {
       if (leadCompanyName != null) 'leadCompanyName': leadCompanyName,
       if (leadStatus != null) 'leadStatus': leadStatus,
       'isInterested': isInterested,
+      if (rnrAttempt != null) 'rnrAttempt': rnrAttempt,
+      if (needsDisposeSync) 'needsDisposeSync': true,
+      if (callbackDatetime != null) 'callbackDatetime': callbackDatetime,
+      if (demoDatetime != null) 'demoDatetime': demoDatetime,
+      if (decisionMakerName != null) 'decisionMakerName': decisionMakerName,
+      if (meetingLink != null) 'meetingLink': meetingLink,
       'isSynced': isSynced,
     };
   }

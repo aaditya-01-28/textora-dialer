@@ -23,7 +23,15 @@ class AgendaReminderService {
 
   Timer? _timer;
   bool _isRunning = false;
+  bool _isPaused = false;
   bool _permissionChecked = false;
+
+  void setPaused(bool paused) {
+    _isPaused = paused;
+    if (!paused && _isRunning) {
+      _checkReminders();
+    }
+  }
 
   final Set<String> _notified5MinIds = {};
   final Set<String> _notifiedNowIds = {};
@@ -33,7 +41,28 @@ class AgendaReminderService {
   final ValueNotifier<int> pendingCountNotifier = ValueNotifier<int>(0);
 
   Function(Map<String, dynamic> task, String reminderType)? onForegroundReminder;
+  VoidCallback? onDismissForegroundReminder;
   VoidCallback? onOpenAgendaRequested;
+  String? _activeForegroundTaskId;
+
+  /// Dismisses active in-app and system notifications for a completed/rescheduled task.
+  Future<void> markTaskResolved(String taskId) async {
+    _notified5MinIds.add(taskId);
+    _notifiedNowIds.add(taskId);
+    _notifiedOverdueIds.add(taskId);
+    if (_activeForegroundTaskId == taskId) {
+      _activeForegroundTaskId = null;
+      onDismissForegroundReminder?.call();
+    }
+    try {
+      await _platformChannel.invokeMethod('cancelAgendaNotification', {
+        'notificationId': (taskId.hashCode.abs() % 40000) + 10000,
+      });
+      await _platformChannel.invokeMethod('cancelAgendaNotification', {
+        'notificationId': (taskId.hashCode.abs() % 40000) + 50000,
+      });
+    } catch (_) {}
+  }
 
   Future<void> _ensureNotificationPermission() async {
     if (_permissionChecked) return;
@@ -69,11 +98,13 @@ class AgendaReminderService {
     _ensureNotificationPermission();
     _checkPendingOpenAgendaIntent();
 
-    // Run first check immediately, then poll every 20 seconds
+    // Run first check immediately, then poll every 30 seconds while active
     _checkReminders();
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      _checkReminders();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_isPaused) {
+        _checkReminders();
+      }
     });
   }
 
@@ -94,6 +125,10 @@ class AgendaReminderService {
     _isRunning = false;
     _timer?.cancel();
     _timer = null;
+    _notified5MinIds.clear();
+    _notifiedNowIds.clear();
+    _notifiedOverdueIds.clear();
+    pendingCountNotifier.value = 0;
   }
 
   Future<void> _checkReminders() async {
@@ -167,6 +202,7 @@ class AgendaReminderService {
               });
             } catch (_) {}
 
+            _activeForegroundTaskId = id;
             onForegroundReminder?.call(task, '5min');
           }
         }
@@ -192,6 +228,7 @@ class AgendaReminderService {
               });
             } catch (_) {}
 
+            _activeForegroundTaskId = id;
             onForegroundReminder?.call(task, 'now');
           }
         }

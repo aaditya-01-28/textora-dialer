@@ -18,7 +18,7 @@ class AgendaScreen extends StatefulWidget {
   State<AgendaScreen> createState() => _AgendaScreenState();
 }
 
-class _AgendaScreenState extends State<AgendaScreen> {
+class _AgendaScreenState extends State<AgendaScreen> with WidgetsBindingObserver {
   final _api = ApiService();
   final _telephony = TelephonyService();
 
@@ -29,12 +29,15 @@ class _AgendaScreenState extends State<AgendaScreen> {
   List<Map<String, dynamic>> _upcoming = [];
   List<Map<String, dynamic>> _unconfirmed = [];
   final Set<String> _busyTaskIds = {};
+  String _selectedAgendaTab = 'all'; // 'all', 'overdue', 'today', 'upcoming', 'unconfirmed'
   Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAgenda();
+    _telephony.callCompletedNotifier.addListener(_onCallCompleted);
     _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) _loadAgenda(silent: true);
     });
@@ -42,8 +45,22 @@ class _AgendaScreenState extends State<AgendaScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
+    _telephony.callCompletedNotifier.removeListener(_onCallCompleted);
     super.dispose();
+  }
+
+  void _onCallCompleted() {
+    if (mounted) _loadAgenda(silent: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Active call & PostCallDialog handling is centralized in HomeShell
+    if (state == AppLifecycleState.resumed && mounted) {
+      _loadAgenda(silent: true);
+    }
   }
 
   Future<void> _loadAgenda({bool silent = false}) async {
@@ -88,6 +105,8 @@ class _AgendaScreenState extends State<AgendaScreen> {
     setState(() => _busyTaskIds.remove(taskId));
 
     if (ok) {
+      await AgendaReminderService().markTaskResolved(taskId);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Agenda task marked as completed'),
@@ -122,7 +141,7 @@ class _AgendaScreenState extends State<AgendaScreen> {
       companyName: leadMap['companyName']?.toString(),
       businessVertical: leadMap['businessVertical']?.toString(),
       source: 'crm',
-      status: 'callback',
+      status: task['taskType']?.toString() == 'product_demo' ? 'demo_scheduled' : 'callback',
       rnrCount: 0,
       callLogsCount: 0,
     );
@@ -261,83 +280,177 @@ class _AgendaScreenState extends State<AgendaScreen> {
                           ),
                         ],
                       )
-                    : ListView(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    : Column(
                         children: [
-                          if (_overdue.isNotEmpty) ...[
-                            _buildSectionHeader(
-                              'OVERDUE (${_overdue.length})',
-                              Colors.redAccent,
-                              Icons.warning_amber_rounded,
+                          // Top Quick Filter Bar (lets user jump straight to Unconfirmed Time without scrolling)
+                          Container(
+                            height: 44,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              children: [
+                                _buildAgendaTabPill('all', 'All', totalDue, const Color(0xFF10B981), isDark, cardBg, cardBorder, subColor),
+                                const SizedBox(width: 8),
+                                _buildAgendaTabPill('unconfirmed', 'Unconfirmed', _unconfirmed.length, const Color(0xFFF59E0B), isDark, cardBg, cardBorder, subColor),
+                                const SizedBox(width: 8),
+                                _buildAgendaTabPill('overdue', 'Overdue', _overdue.length, Colors.redAccent, isDark, cardBg, cardBorder, subColor),
+                                const SizedBox(width: 8),
+                                _buildAgendaTabPill('today', 'Today', _today.length, const Color(0xFF10B981), isDark, cardBg, cardBorder, subColor),
+                                const SizedBox(width: 8),
+                                _buildAgendaTabPill('upcoming', 'Upcoming', _upcoming.length, const Color(0xFF3B82F6), isDark, cardBg, cardBorder, subColor),
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            ..._overdue.map((t) => _buildTaskCard(
-                                  t,
-                                  accent: Colors.redAccent,
-                                  isDark: isDark,
-                                  cardBg: cardBg,
-                                  cardBorder: cardBorder,
-                                  titleColor: titleColor,
-                                  subColor: subColor,
-                                )),
-                            const SizedBox(height: 16),
-                          ],
-                          if (_today.isNotEmpty) ...[
-                            _buildSectionHeader(
-                              "TODAY'S SCHEDULE (${_today.length})",
-                              const Color(0xFF10B981),
-                              Icons.today_rounded,
+                          ),
+                          Expanded(
+                            child: _buildFilteredAgendaList(
+                              isDark: isDark,
+                              cardBg: cardBg,
+                              cardBorder: cardBorder,
+                              titleColor: titleColor,
+                              subColor: subColor,
                             ),
-                            const SizedBox(height: 8),
-                            ..._today.map((t) => _buildTaskCard(
-                                  t,
-                                  accent: const Color(0xFF10B981),
-                                  isDark: isDark,
-                                  cardBg: cardBg,
-                                  cardBorder: cardBorder,
-                                  titleColor: titleColor,
-                                  subColor: subColor,
-                                )),
-                            const SizedBox(height: 16),
-                          ],
-                          if (_upcoming.isNotEmpty) ...[
-                            _buildSectionHeader(
-                              'UPCOMING (${_upcoming.length})',
-                              const Color(0xFF3B82F6),
-                              Icons.calendar_month_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ..._upcoming.map((t) => _buildTaskCard(
-                                  t,
-                                  accent: const Color(0xFF3B82F6),
-                                  isDark: isDark,
-                                  cardBg: cardBg,
-                                  cardBorder: cardBorder,
-                                  titleColor: titleColor,
-                                  subColor: subColor,
-                                )),
-                            const SizedBox(height: 16),
-                          ],
-                          if (_unconfirmed.isNotEmpty) ...[
-                            _buildSectionHeader(
-                              'UNCONFIRMED TIME (${_unconfirmed.length})',
-                              const Color(0xFFF59E0B),
-                              Icons.schedule_rounded,
-                            ),
-                            const SizedBox(height: 8),
-                            ..._unconfirmed.map((t) => _buildTaskCard(
-                                  t,
-                                  accent: const Color(0xFFF59E0B),
-                                  isDark: isDark,
-                                  cardBg: cardBg,
-                                  cardBorder: cardBorder,
-                                  titleColor: titleColor,
-                                  subColor: subColor,
-                                )),
-                          ],
+                          ),
                         ],
                       ),
       ),
+    );
+  }
+
+  Widget _buildAgendaTabPill(
+    String tabId,
+    String label,
+    int count,
+    Color accent,
+    bool isDark,
+    Color cardBg,
+    Color cardBorder,
+    Color subColor,
+  ) {
+    final isSelected = _selectedAgendaTab == tabId;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedAgendaTab = tabId),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected ? accent : cardBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isSelected ? accent : cardBorder,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                color: isSelected ? Colors.white : subColor,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? Colors.white.withValues(alpha: 0.22)
+                    : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected ? Colors.white : subColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilteredAgendaList({
+    required bool isDark,
+    required Color cardBg,
+    required Color cardBorder,
+    required Color titleColor,
+    required Color subColor,
+  }) {
+    final List<Widget> items = [];
+
+    void addSection(
+      String title,
+      Color accent,
+      IconData icon,
+      List<Map<String, dynamic>> list,
+    ) {
+      if (list.isEmpty) return;
+      items.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
+          child: _buildSectionHeader(title, accent, icon),
+        ),
+      );
+      for (final t in list) {
+        items.add(
+          RepaintBoundary(
+            child: _buildTaskCard(
+              t,
+              accent: accent,
+              isDark: isDark,
+              cardBg: cardBg,
+              cardBorder: cardBorder,
+              titleColor: titleColor,
+              subColor: subColor,
+            ),
+          ),
+        );
+      }
+      items.add(const SizedBox(height: 10));
+    }
+
+    if (_selectedAgendaTab == 'all' || _selectedAgendaTab == 'overdue') {
+      addSection('OVERDUE (${_overdue.length})', Colors.redAccent, Icons.warning_amber_rounded, _overdue);
+    }
+    if (_selectedAgendaTab == 'all' || _selectedAgendaTab == 'today') {
+      addSection("TODAY'S SCHEDULE (${_today.length})", const Color(0xFF10B981), Icons.today_rounded, _today);
+    }
+    if (_selectedAgendaTab == 'all' || _selectedAgendaTab == 'upcoming') {
+      addSection('UPCOMING (${_upcoming.length})', const Color(0xFF3B82F6), Icons.calendar_month_rounded, _upcoming);
+    }
+    if (_selectedAgendaTab == 'all' || _selectedAgendaTab == 'unconfirmed') {
+      addSection('UNCONFIRMED TIME (${_unconfirmed.length})', const Color(0xFFF59E0B), Icons.schedule_rounded, _unconfirmed);
+    }
+
+    if (items.isEmpty) {
+      return ListView(
+        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        padding: const EdgeInsets.all(32),
+        children: [
+          const SizedBox(height: 60),
+          Icon(Icons.event_available_rounded, size: 42, color: subColor.withValues(alpha: 0.6)),
+          const SizedBox(height: 12),
+          Text(
+            'No items in this section',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: titleColor),
+          ),
+        ],
+      );
+    }
+
+    return ListView.builder(
+      physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      itemCount: items.length,
+      itemBuilder: (_, idx) => items[idx],
     );
   }
 
@@ -431,6 +544,24 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     ),
                   ),
                   const Spacer(),
+                  if (widget.user.isManagerOrAbove) ...[
+                    InkWell(
+                      onTap: () => _openEditAgendaTaskSheet(task),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(Icons.edit_outlined, size: 13, color: Color(0xFF3B82F6)),
+                            SizedBox(width: 3),
+                            Text('Edit', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 11, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Icon(Icons.access_time_rounded, size: 13, color: accent),
                   const SizedBox(width: 4),
                   Text(
@@ -511,7 +642,10 @@ class _AgendaScreenState extends State<AgendaScreen> {
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
                       onPressed: () {
-                        launchUrl(Uri.parse(meetingLink), mode: LaunchMode.externalApplication);
+                        final uri = Uri.tryParse(meetingLink.trim());
+                        if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+                          launchUrl(uri, mode: LaunchMode.externalApplication);
+                        }
                       },
                       icon: const Icon(Icons.videocam_rounded, size: 16),
                       label: const Text('Join', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
@@ -549,4 +683,216 @@ class _AgendaScreenState extends State<AgendaScreen> {
       ),
     );
   }
+
+  Future<void> _openEditAgendaTaskSheet(Map<String, dynamic> task) async {
+    final id = task['id']?.toString() ?? '';
+    if (id.isEmpty) return;
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final modalBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final inputBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC);
+    final inputBorder = isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1);
+
+    String selectedType = task['taskType']?.toString() == 'product_demo' ? 'product_demo' : 'callback';
+    final notesCtrl = TextEditingController(text: task['notes']?.toString() ?? '');
+    DateTime? selectedDt;
+    final rawSched = task['scheduledTime']?.toString();
+    if (rawSched != null && rawSched.isNotEmpty) {
+      try {
+        selectedDt = DateTime.parse(rawSched).toLocal();
+      } catch (_) {}
+    }
+    bool isSaving = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Container(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 16,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            decoration: BoxDecoration(
+              color: modalBg,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Edit Scheduled Task (Level 2 & 3)',
+                        style: TextStyle(color: titleColor, fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close, color: subColor),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('Callback')),
+                          selected: selectedType == 'callback',
+                          selectedColor: const Color(0xFF2563EB),
+                          labelStyle: TextStyle(color: selectedType == 'callback' ? Colors.white : titleColor, fontWeight: FontWeight.bold, fontSize: 12),
+                          onSelected: (_) => setSheetState(() => selectedType = 'callback'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const Center(child: Text('Product Demo')),
+                          selected: selectedType == 'product_demo',
+                          selectedColor: const Color(0xFF7C3AED),
+                          labelStyle: TextStyle(color: selectedType == 'product_demo' ? Colors.white : titleColor, fontWeight: FontWeight.bold, fontSize: 12),
+                          onSelected: (_) => setSheetState(() => selectedType = 'product_demo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Scheduled Date & Time (12h AM/PM)', style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    onTap: () async {
+                      final now = DateTime.now();
+                      final d = await showDatePicker(
+                        context: ctx,
+                        initialDate: selectedDt ?? now,
+                        firstDate: DateTime(2024),
+                        lastDate: now.add(const Duration(days: 730)),
+                      );
+                      if (d == null || !ctx.mounted) return;
+                      final t = await showTimePicker(
+                        context: ctx,
+                        initialTime: selectedDt != null ? TimeOfDay.fromDateTime(selectedDt!) : TimeOfDay.now(),
+                        builder: (context, child) => MediaQuery(
+                          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+                          child: child!,
+                        ),
+                      );
+                      if (t == null) return;
+                      setSheetState(() => selectedDt = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: inputBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: inputBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.calendar_month_rounded, size: 18, color: Color(0xFF10B981)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              selectedDt != null
+                                  ? DateFormat('dd MMM yyyy, hh:mm a').format(selectedDt!)
+                                  : 'Tap to set date & time (AM/PM)',
+                              style: TextStyle(
+                                color: selectedDt != null ? titleColor : subColor,
+                                fontSize: 13,
+                                fontWeight: selectedDt != null ? FontWeight.w600 : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          if (selectedDt != null)
+                            GestureDetector(
+                              onTap: () => setSheetState(() => selectedDt = null),
+                              child: Icon(Icons.clear, size: 17, color: subColor),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Notes / Remark', style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    style: TextStyle(color: titleColor, fontSize: 13),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: inputBg,
+                      contentPadding: const EdgeInsets.all(12),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: inputBorder)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: inputBorder)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: isSaving
+                        ? null
+                        : () async {
+                            setSheetState(() => isSaving = true);
+                            final ok = await _api.updateAgendaTask(id, {
+                              'action': 'edit_schedule',
+                              'taskType': selectedType,
+                              'scheduledTime': selectedDt?.toUtc().toIso8601String(),
+                              'notes': notesCtrl.text.trim().isNotEmpty ? notesCtrl.text.trim() : null,
+                            });
+                            if (!ctx.mounted) return;
+                            if (ok) {
+                              await AgendaReminderService().markTaskResolved(id);
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              await _loadAgenda(silent: true);
+                              AgendaReminderService().refreshNow();
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    backgroundColor: Color(0xFF059669),
+                                    content: Text('Agenda task updated ✅'),
+                                  ),
+                                );
+                              }
+                            } else {
+                              setSheetState(() => isSaving = false);
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  backgroundColor: Colors.redAccent,
+                                  content: Text('Failed to update task.'),
+                                ),
+                                );
+                              }
+                            }
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: isSaving
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Save Schedule', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    Future.delayed(const Duration(milliseconds: 500), notesCtrl.dispose);
+  }
+
 }

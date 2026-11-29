@@ -11,12 +11,15 @@ class LeadItem {
   final int rnrCount;
   final String? preferredLanguage;
   final String? address;
+  final String? secondaryPhone;
+  final String? secondaryPhoneType;
   final String? createdAt;
   final String? updatedAt;
   final String? assignedAt;
   final String? assignedRepName;
   final int callLogsCount;
   final bool isInterested;
+  final bool isDemoDone;
 
   LeadItem({
     required this.id,
@@ -31,8 +34,11 @@ class LeadItem {
     required this.rnrCount,
     this.callLogsCount = 0,
     this.isInterested = false,
+    this.isDemoDone = false,
     this.preferredLanguage,
     this.address,
+    this.secondaryPhone,
+    this.secondaryPhoneType,
     this.createdAt,
     this.updatedAt,
     this.assignedAt,
@@ -61,11 +67,14 @@ class LeadItem {
               : 0,
       preferredLanguage: json['preferredLanguage']?.toString() ?? customMeta?['preferredLanguage']?.toString(),
       address: json['address']?.toString() ?? customMeta?['address']?.toString(),
+      secondaryPhone: json['secondaryPhone']?.toString() ?? customMeta?['secondaryPhone']?.toString(),
+      secondaryPhoneType: json['secondaryPhoneType']?.toString() ?? customMeta?['secondaryPhoneType']?.toString(),
       createdAt: json['createdAt']?.toString(),
       updatedAt: json['updatedAt']?.toString(),
       assignedAt: json['assignedAt']?.toString() ?? json['assigned_at']?.toString() ?? json['firstAssignedAt']?.toString() ?? json['createdAt']?.toString(),
       assignedRepName: assignedRep?['fullName']?.toString() ?? json['assignedRepName']?.toString(),
       isInterested: json['isInterested'] == true || json['is_interested'] == true,
+      isDemoDone: json['isDemoDone'] == true || json['is_demo_done'] == true,
     );
   }
 
@@ -83,9 +92,12 @@ class LeadItem {
       'rnrCount': rnrCount,
       'preferredLanguage': preferredLanguage,
       'address': address,
+      'secondaryPhone': secondaryPhone,
+      'secondaryPhoneType': secondaryPhoneType,
       'createdAt': createdAt,
       'updatedAt': updatedAt,
       'assignedAt': assignedAt,
+      'isDemoDone': isDemoDone,
     };
   }
 
@@ -103,10 +115,14 @@ class LeadItem {
     int? callLogsCount,
     String? preferredLanguage,
     String? address,
+    String? secondaryPhone,
+    String? secondaryPhoneType,
     String? createdAt,
     String? updatedAt,
     String? assignedAt,
     String? assignedRepName,
+    bool? isInterested,
+    bool? isDemoDone,
   }) {
     return LeadItem(
       id: id ?? this.id,
@@ -120,8 +136,12 @@ class LeadItem {
       status: status ?? this.status,
       rnrCount: rnrCount ?? this.rnrCount,
       callLogsCount: callLogsCount ?? this.callLogsCount,
+      isInterested: isInterested ?? this.isInterested,
+      isDemoDone: isDemoDone ?? this.isDemoDone,
       preferredLanguage: preferredLanguage ?? this.preferredLanguage,
       address: address ?? this.address,
+      secondaryPhone: secondaryPhone ?? this.secondaryPhone,
+      secondaryPhoneType: secondaryPhoneType ?? this.secondaryPhoneType,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       assignedAt: assignedAt ?? this.assignedAt,

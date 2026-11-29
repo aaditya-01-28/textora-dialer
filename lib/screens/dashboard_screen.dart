@@ -49,6 +49,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _checkOfflineCalls();
     _startPushToDialCompanion();
     _loadAppVersion();
+    _telephony.callCompletedNotifier.addListener(_onCallCompleted);
 
     // Real-time automatic background refresh every 15 seconds
     _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -70,9 +71,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (_) {}
   }
 
+  void _onCallCompleted() {
+    if (mounted) _loadDashboard(silent: true);
+  }
+
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _telephony.callCompletedNotifier.removeListener(_onCallCompleted);
     _telephony.stopPushToDialListener();
     super.dispose();
   }
@@ -301,48 +307,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
             fit: BoxFit.contain,
           ),
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.user.tenantName,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF10B981),
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Container(
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    _appVersion,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFF10B981),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
             Text(
-              'Sales Performance Dashboard',
+              'Dashboard',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 17,
                 fontWeight: FontWeight.bold,
                 color: titleColor,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(
+                _appVersion,
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Color(0xFF10B981),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -411,12 +399,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         backgroundColor: cardBgSubtle,
         onRefresh: () => _loadDashboard(silent: true),
         child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           children: [
-            // User Role Level Banner (Accessibility & Status)
-            _buildUserLevelCard(isDark, cardBg, cardBorder, titleColor, subColor),
-            const SizedBox(height: 12),
-
             // Manager / Admin Level: Team View Selector
             _buildTeamScopeSelector(isDark, cardBg, cardBorder, titleColor, subColor),
 
@@ -664,121 +649,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       },
-    );
-  }
-
-  /// User Access Level & Status Card
-  Widget _buildUserLevelCard(
-    bool isDark,
-    Color cardBg,
-    Color cardBorder,
-    Color titleColor,
-    Color subColor,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.08),
-          width: 1,
-        ),
-        boxShadow: isDark
-            ? []
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: const Color(0xFF059669),
-            child: Text(
-              widget.user.fullName.isNotEmpty ? widget.user.fullName[0].toUpperCase() : 'U',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 18),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.user.fullName,
-                  style: TextStyle(
-                    color: titleColor,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.4), width: 0.8),
-                      ),
-                      child: Text(
-                        widget.user.roleLevelBadge,
-                        style: const TextStyle(
-                          color: Color(0xFF10B981),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        widget.user.roleDisplayName,
-                        style: TextStyle(color: subColor, fontSize: 12),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.25), width: 0.8),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 12),
-                          SizedBox(width: 5),
-                          Text(
-                            'Web CRM Linked • Push-to-Dial Active',
-                            style: TextStyle(
-                              color: Color(0xFF059669),
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

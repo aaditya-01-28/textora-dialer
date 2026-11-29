@@ -4,6 +4,7 @@ import '../models/lead_item.dart';
 import '../services/agenda_reminder_service.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
+import '../services/telephony_service.dart';
 
 class PostCallDialog extends StatefulWidget {
   final LeadItem lead;
@@ -11,6 +12,9 @@ class PostCallDialog extends StatefulWidget {
   final VoidCallback onSaved;
   final VoidCallback? onDismissed;
   final bool isInbound;
+  final bool isAutoDetectedOutbound;
+  final bool historicalSync;
+  final String? queueLabel;
 
   const PostCallDialog({
     super.key,
@@ -19,6 +23,9 @@ class PostCallDialog extends StatefulWidget {
     required this.onSaved,
     this.onDismissed,
     this.isInbound = false,
+    this.isAutoDetectedOutbound = false,
+    this.historicalSync = false,
+    this.queueLabel,
   });
 
   @override
@@ -34,7 +41,13 @@ class _PostCallDialogState extends State<PostCallDialog> {
   final _meetingLinkController = TextEditingController();
   DateTime? _scheduledDateTime;
   bool _isSaving = false;
+  bool _didSave = false;
   String? _errorMessage;
+  bool _showAllDispositions = false;
+
+  bool get _isScheduledDemo => widget.lead.status.toLowerCase().trim() == 'demo_scheduled';
+  bool get _isScheduledCallback => widget.lead.status.toLowerCase().trim() == 'callback';
+  bool get _isScheduledCustomer => _isScheduledDemo || _isScheduledCallback;
 
   final List<String> _dispositions = [
     'Interested',
@@ -53,8 +66,17 @@ class _PostCallDialogState extends State<PostCallDialog> {
   void initState() {
     super.initState();
     if (widget.isInbound) {
-      _disposition = 'Connected';
-      _remarkController.text = 'Customer called back after RNR';
+      if (widget.call.durationSeconds == 0) {
+        _disposition = 'RNR';
+        _remarkController.text = 'Missed inbound call from customer';
+      } else {
+        _disposition = 'Connected';
+        _remarkController.text = 'Customer called back';
+      }
+    } else if (_isScheduledDemo) {
+      _disposition = widget.call.durationSeconds > 0 ? 'Demo Done' : 'RNR';
+    } else if (_isScheduledCallback) {
+      _disposition = widget.call.durationSeconds > 0 ? 'Connected' : 'RNR';
     } else {
       final d = widget.call.disposition;
       if (d.contains('Other') || d.contains('Competitor') || d.contains('Purchased')) {
@@ -115,6 +137,12 @@ class _PostCallDialogState extends State<PostCallDialog> {
           : _disposition == 'Future Requirement'
               ? 'SELECT EXPECTED TIME'
               : 'SELECT CALLBACK TIME',
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false),
+          child: child!,
+        );
+      },
     );
 
     if (pickedTime == null || !mounted) return;
@@ -159,7 +187,7 @@ class _PostCallDialogState extends State<PostCallDialog> {
           : 'Already Using Our Service';
     }
 
-    final callbackDatetimeIso = (_disposition == 'Callback' || _disposition == 'Future Requirement' || _disposition == 'Demo Done') && _scheduledDateTime != null
+    final callbackDatetimeIso = (_disposition == 'Callback' || _disposition == 'Future Requirement' || _disposition == 'Demo Done' || (_isScheduledCustomer && _disposition == 'RNR')) && _scheduledDateTime != null
         ? _scheduledDateTime!.toUtc().toIso8601String()
         : null;
 
@@ -188,20 +216,76 @@ class _PostCallDialogState extends State<PostCallDialog> {
       meetingLink: meetingLink,
       callTimestamp: widget.call.callTimestamp,
       callLogId: widget.call.id,
-      logSource: widget.isInbound ? 'inbound_sim' : 'apk_manual',
+      logSource: widget.isInbound
+          ? (widget.call.durationSeconds == 0 ? 'inbound_missed' : 'inbound_sim')
+          : 'apk_manual',
       isInterested: _isInterested || _disposition == 'Interested',
+      historicalSync: widget.historicalSync,
     );
 
     if (!mounted) return;
     if (success) {
-      await StorageService().updateCallRecordSyncStatus(widget.call.id, true);
+      await StorageService().finalizeLocalCallRecord(
+        callId: widget.call.id,
+        phoneNumber: widget.call.phoneNumber,
+        disposition: finalDisposition,
+        durationSeconds: widget.call.durationSeconds,
+        remark: remark,
+        isInterested: _isInterested || _disposition == 'Interested',
+      );
+      _didSave = true;
+      TelephonyService().clearCaches();
+      TelephonyService().notifyCallCompleted();
       AgendaReminderService().refreshNow();
       widget.onSaved();
-      Navigator.of(context).pop();
+      if (mounted) Navigator.of(context).pop();
     } else {
+      final errMsg = api.lastError ?? '';
+      final isNetworkFailure =
+          errMsg.startsWith('Network error') || errMsg.contains('timed out');
+      if (isNetworkFailure) {
+        await StorageService().saveCallRecord(CallSyncItem(
+          id: widget.call.id,
+          leadId: widget.lead.id,
+          phoneNumber: widget.call.phoneNumber,
+          durationSeconds: widget.call.durationSeconds,
+          disposition: finalDisposition,
+          callTimestamp: widget.call.callTimestamp,
+          remark: remark,
+          recordingUrl: widget.call.recordingUrl,
+          logSource: widget.isInbound
+              ? (widget.call.durationSeconds == 0 ? 'inbound_missed' : 'inbound_sim')
+              : 'apk_manual',
+          leadContactName: widget.lead.contactName,
+          leadCompanyName: widget.lead.companyName,
+          leadStatus: widget.lead.status,
+          isInterested: _isInterested || _disposition == 'Interested',
+          needsDisposeSync: true,
+          callbackDatetime: callbackDatetimeIso,
+          demoDatetime: demoDatetimeIso,
+          decisionMakerName: decisionMakerName,
+          meetingLink: meetingLink,
+          isSynced: false,
+        ));
+        if (!mounted) return;
+        _didSave = true;
+        TelephonyService().clearCaches();
+        TelephonyService().notifyCallCompleted();
+        widget.onSaved();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Offline: Call outcome queued locally and will sync automatically.'),
+            duration: Duration(seconds: 3),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
       setState(() {
         _isSaving = false;
-        _errorMessage = api.lastError ?? 'Failed to save disposition. Please check your network connection.';
+        _errorMessage = errMsg.isNotEmpty
+            ? errMsg
+            : 'Failed to save disposition. Please check your network connection.';
       });
     }
   }
@@ -216,11 +300,15 @@ class _PostCallDialogState extends State<PostCallDialog> {
     final inputBorder = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
     final chipBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
 
+    final isMissedInbound = widget.isInbound && widget.call.durationSeconds == 0;
+
     return PopScope(
-      canPop: widget.isInbound,
+      canPop: widget.isInbound && widget.call.durationSeconds == 0,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
-          widget.onDismissed?.call();
+          if (!_didSave) {
+            widget.onDismissed?.call();
+          }
           return;
         }
         ScaffoldMessenger.of(context).showSnackBar(
@@ -268,26 +356,34 @@ class _PostCallDialogState extends State<PostCallDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (widget.isInbound) ...[
+              if (widget.isInbound || widget.isAutoDetectedOutbound) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF0284C7).withValues(alpha: 0.15),
+                        color: (isMissedInbound ? const Color(0xFFD97706) : const Color(0xFF0284C7)).withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFF0284C7).withValues(alpha: 0.4)),
+                        border: Border.all(color: (isMissedInbound ? const Color(0xFFD97706) : const Color(0xFF0284C7)).withValues(alpha: 0.4)),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.call_received, size: 12, color: Color(0xFF38BDF8)),
-                          SizedBox(width: 4),
+                          Icon(
+                            isMissedInbound ? Icons.phone_missed : Icons.call_received,
+                            size: 12,
+                            color: isMissedInbound ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8),
+                          ),
+                          const SizedBox(width: 4),
                           Text(
-                            'INBOUND CUSTOMER CALL',
+                            widget.isAutoDetectedOutbound
+                                ? 'PHONE DIALER CALL LOG${widget.queueLabel != null ? ' • ${widget.queueLabel}' : ''}'
+                                : isMissedInbound
+                                    ? 'MISSED INBOUND CALL${widget.queueLabel != null ? ' • ${widget.queueLabel}' : ''}'
+                                    : 'INBOUND CUSTOMER CALL${widget.queueLabel != null ? ' • ${widget.queueLabel}' : ''}',
                             style: TextStyle(
-                              color: Color(0xFF38BDF8),
+                              color: isMissedInbound ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8),
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
                               letterSpacing: 0.5,
@@ -298,7 +394,9 @@ class _PostCallDialogState extends State<PostCallDialog> {
                     ),
                     TextButton(
                       onPressed: () {
-                        widget.onDismissed?.call();
+                        if (!_didSave) {
+                          widget.onDismissed?.call();
+                        }
                         Navigator.of(context).pop();
                       },
                       style: TextButton.styleFrom(
@@ -327,7 +425,7 @@ class _PostCallDialogState extends State<PostCallDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.isInbound ? 'Inbound Call Connected' : 'Call Completed',
+                          widget.isInbound ? (isMissedInbound ? 'Missed Inbound Call' : 'Inbound Call Connected') : 'Call Completed',
                           style: TextStyle(
                             color: titleColor,
                             fontSize: 18,
@@ -367,14 +465,100 @@ class _PostCallDialogState extends State<PostCallDialog> {
               ),
               const SizedBox(height: 16),
 
-              Text(
-                'Select Call Outcome / Disposition *',
-                style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.w600),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _isScheduledCustomer && !_showAllDispositions
+                        ? (_isScheduledDemo ? 'Update Demo Outcome *' : 'Update Callback Outcome *')
+                        : 'Select Call Outcome / Disposition *',
+                    style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  if (_isScheduledCustomer)
+                    GestureDetector(
+                      onTap: () => setState(() => _showAllDispositions = !_showAllDispositions),
+                      child: Text(
+                        _showAllDispositions ? 'Outcome Options' : 'All Dispositions',
+                        style: const TextStyle(
+                          color: Color(0xFF10B981),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
 
-              // Disposition Chips
-              Wrap(
+              // Scheduled Customer Update Outcome Options (matches Agenda Update Outcome)
+              if (_isScheduledCustomer && !_showAllDispositions)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    {
+                      'value': _isScheduledDemo ? 'Demo Done' : 'Connected',
+                      'label': _isScheduledDemo ? 'Demo Completed ✅' : 'Callback Completed ✅',
+                      'color': const Color(0xFF059669),
+                      'border': const Color(0xFF10B981),
+                    },
+                    {
+                      'value': 'RNR',
+                      'label': 'Not Picking / RNR 📵',
+                      'color': const Color(0xFFD97706),
+                      'border': const Color(0xFFF59E0B),
+                    },
+                    {
+                      'value': _isScheduledDemo ? 'Demo Scheduled' : 'Callback',
+                      'label': _isScheduledDemo ? 'Reschedule Demo 📅' : 'Reschedule Callback 📅',
+                      'color': _isScheduledDemo ? const Color(0xFF9333EA) : const Color(0xFF2563EB),
+                      'border': _isScheduledDemo ? const Color(0xFFA855F7) : const Color(0xFF3B82F6),
+                    },
+                    {
+                      'value': 'Not Interested',
+                      'label': 'Not Interested ❌',
+                      'color': const Color(0xFFE11D48),
+                      'border': const Color(0xFFF43F5E),
+                    },
+                  ].map((opt) {
+                    final val = opt['value'] as String;
+                    final isSelected = _disposition == val;
+                    final selColor = opt['color'] as Color;
+                    final bdrColor = opt['border'] as Color;
+                    return ChoiceChip(
+                      label: Text(opt['label'] as String),
+                      selected: isSelected,
+                      selectedColor: selColor,
+                      backgroundColor: chipBg,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? Colors.white
+                            : isDark
+                                ? const Color(0xFFE2E8F0)
+                                : const Color(0xFF334155),
+                        fontSize: 12,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(
+                          color: isSelected
+                              ? bdrColor
+                              : isDark
+                                  ? const Color(0xFF334155).withValues(alpha: 0.7)
+                                  : const Color(0xFFCBD5E1),
+                        ),
+                      ),
+                      onSelected: (_) => setState(() {
+                        _isInterested = false;
+                        _disposition = val;
+                      }),
+                    );
+                  }).toList(),
+                )
+              else
+                // Standard Disposition Chips
+                Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: _dispositions.map((d) {
@@ -470,8 +654,8 @@ class _PostCallDialogState extends State<PostCallDialog> {
                 }).toList(),
               ),
 
-              // Sub-options: Callback / Future Requirement / Demo Done Date & Time (matches Web CRM UI)
-              if (_disposition == 'Callback' || _disposition == 'Future Requirement' || _disposition == 'Demo Done') ...[
+              // Sub-options: Callback / Future Requirement / Demo Done / Scheduled RNR Date & Time (matches Web CRM UI)
+              if (_disposition == 'Callback' || _disposition == 'Future Requirement' || _disposition == 'Demo Done' || (_isScheduledCustomer && _disposition == 'RNR')) ...[
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -498,7 +682,9 @@ class _PostCallDialogState extends State<PostCallDialog> {
                                     ? 'Expected Requirement Date'
                                     : _disposition == 'Demo Done'
                                         ? 'Post-Demo Follow-Up Date'
-                                        : 'Callback Date & Time',
+                                        : _disposition == 'RNR'
+                                            ? 'Retry Callback Date & Time'
+                                            : 'Callback Date & Time',
                                 style: const TextStyle(
                                   color: Color(0xFF1D4ED8),
                                   fontSize: 12,

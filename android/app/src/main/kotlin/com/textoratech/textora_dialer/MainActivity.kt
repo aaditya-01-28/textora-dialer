@@ -11,6 +11,9 @@ import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.textoratech.textora_dialer/telephony"
@@ -53,8 +56,33 @@ class MainActivity : FlutterActivity() {
                     prefs.edit()
                         .putBoolean("is_crm_call_active", false)
                         .putBoolean("crm_call_was_offhook", false)
+                        .remove("active_phone")
+                        .remove("active_lead_id")
                         .apply()
                     result.success(true)
+                }
+                "computeFileSha256" -> {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrBlank()) {
+                        result.success(null)
+                    } else {
+                        try {
+                            val file = File(path)
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            val buffer = ByteArray(8192)
+                            FileInputStream(file).use { fis ->
+                                var read = fis.read(buffer)
+                                while (read > 0) {
+                                    digest.update(buffer, 0, read)
+                                    read = fis.read(buffer)
+                                }
+                            }
+                            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                            result.success(hex)
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
+                    }
                 }
                 "getActiveCallState" -> {
                     val isCrmActive = prefs.getBoolean("is_crm_call_active", false)
@@ -161,20 +189,24 @@ class MainActivity : FlutterActivity() {
         }
 
         if (!meetingLink.isNullOrBlank()) {
-            val meetIntent = Intent(Intent.ACTION_VIEW, Uri.parse(meetingLink)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val parsedUri = Uri.parse(meetingLink.trim())
+            val scheme = parsedUri.scheme?.lowercase()
+            if (scheme == "https" || scheme == "http") {
+                val meetIntent = Intent(Intent.ACTION_VIEW, parsedUri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val meetPendingIntent = PendingIntent.getActivity(
+                    this,
+                    notificationId + 200000,
+                    meetIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(
+                    android.R.drawable.ic_menu_view,
+                    "Join Meeting",
+                    meetPendingIntent
+                )
             }
-            val meetPendingIntent = PendingIntent.getActivity(
-                this,
-                notificationId + 200000,
-                meetIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(
-                android.R.drawable.ic_menu_view,
-                "Join Meeting",
-                meetPendingIntent
-            )
         }
 
         notificationManager.notify(notificationId, builder.build())

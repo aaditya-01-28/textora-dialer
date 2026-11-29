@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/call_sync_item.dart';
 import '../models/lead_item.dart';
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
 import '../services/telephony_service.dart';
-import 'post_call_dialog.dart';
 import 'lead_profile_dialog.dart';
 
 class LeadsScreen extends StatefulWidget {
@@ -26,10 +24,11 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
   List<LeadItem> _leads = [];
   bool _isLoading = true;
   String? _error;
-  LeadItem? _callingLead;
   Timer? _autoSyncTimer;
 
   String _selectedFilter = 'all';
+  final Map<String, String> _sortByTab = {}; // Independent sort order per tab
+  String get _currentSortBy => _sortByTab[_selectedFilter] ?? 'newest';
 
   static const List<Map<String, String>> _defaultFilters = [
     {'id': 'all', 'label': 'All'},
@@ -38,12 +37,18 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     {'id': 'connected', 'label': 'Connected'},
     {'id': 'callback', 'label': 'Callbacks'},
     {'id': 'demos', 'label': 'Demos'},
+    {'id': 'demo_done', 'label': 'Demo Done'},
     {'id': 'deal', 'label': 'In Deal'},
     {'id': 'rnr', 'label': 'RNR'},
+    {'id': 'rnr_1', 'label': 'RNR 1'},
+    {'id': 'rnr_2', 'label': 'RNR 2'},
+    {'id': 'rnr_3', 'label': 'RNR 3'},
+    {'id': 'rnr_4', 'label': 'RNR 4+'},
     {'id': 'already_using', 'label': 'Already Using'},
     {'id': 'future_requirement', 'label': 'Future Req'},
     {'id': 'already_purchased', 'label': 'Purchased Other'},
     {'id': 'not_interested', 'label': 'Not Interested'},
+    {'id': 'invalid', 'label': 'Invalid'},
     {'id': 'won', 'label': 'Won 🏆'},
     {'id': 'lost', 'label': 'Lost'},
     {'id': 'other', 'label': 'Other'},
@@ -53,7 +58,10 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
 
   bool _isLeadMatchingFilter(LeadItem l, String filterId) {
     if (filterId == 'all') return true;
-    final s = l.status.toLowerCase().trim();
+    final rawStatus = l.status.toLowerCase().trim();
+    final s = ((rawStatus == 'new' || rawStatus == 'uncontacted') && l.rnrCount > 0)
+        ? 'rnr'
+        : rawStatus;
     switch (filterId) {
       case 'new':
         return s == 'new' || s == 'uncontacted';
@@ -64,11 +72,21 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
       case 'callback':
         return s.contains('callback');
       case 'demos':
-        return s.contains('demo');
+        return s.contains('demo') || l.isDemoDone;
+      case 'demo_done':
+        return s == 'demo_done' || l.isDemoDone;
       case 'deal':
         return s.contains('deal') || s == 'proposal_sent' || s == 'negotiation';
       case 'rnr':
         return s == 'rnr';
+      case 'rnr_1':
+        return s == 'rnr' && l.rnrCount == 1;
+      case 'rnr_2':
+        return s == 'rnr' && l.rnrCount == 2;
+      case 'rnr_3':
+        return s == 'rnr' && l.rnrCount == 3;
+      case 'rnr_4':
+        return s == 'rnr' && l.rnrCount >= 4;
       case 'already_using':
         return s == 'already_using' || s == 'already using';
       case 'future_requirement':
@@ -79,12 +97,13 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
         return s == 'not_interested' || s == 'not interested';
       case 'won':
         return s == 'won' || s == 'converted';
+      case 'invalid':
+        return s == 'invalid';
       case 'lost':
-        return s == 'lost' || s == 'junk';
+        return s == 'lost';
       case 'other':
-        return s == 'invalid' ||
-            (!['new', 'uncontacted', 'connected', 'contacted', 'rnr', 'won', 'converted', 'lost', 'junk', 'not_interested', 'not interested', 'already_using', 'future_requirement', 'already_purchased'].contains(s) &&
-             !s.contains('callback') && !s.contains('demo') && !s.contains('deal'));
+        return !['new', 'uncontacted', 'interested', 'connected', 'contacted', 'rnr', 'won', 'converted', 'lost', 'not_interested', 'not interested', 'already_using', 'future_requirement', 'already_purchased', 'invalid'].contains(s) &&
+             !s.contains('callback') && !s.contains('demo') && !s.contains('deal');
       default:
         return s == filterId;
     }
@@ -101,6 +120,18 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
           if (map.containsKey(id)) {
             reordered.add(map[id]!);
             map.remove(id);
+            if (id == 'demos' && !saved.contains('demo_done') && map.containsKey('demo_done')) {
+              reordered.add(map['demo_done']!);
+              map.remove('demo_done');
+            }
+            if (id == 'rnr') {
+              for (final subId in const ['rnr_1', 'rnr_2', 'rnr_3', 'rnr_4']) {
+                if (!saved.contains(subId) && map.containsKey(subId)) {
+                  reordered.add(map[subId]!);
+                  map.remove(subId);
+                }
+              }
+            }
           }
         }
         reordered.addAll(map.values);
@@ -113,9 +144,57 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  int _parseEpoch(String? iso) {
+    if (iso == null || iso.isEmpty) return 0;
+    try {
+      return DateTime.parse(iso).toUtc().millisecondsSinceEpoch;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  String _getSortLabel(String code) {
+    switch (code) {
+      case 'oldest':
+        return 'Oldest';
+      case 'updated_desc':
+        return 'Updated ↓';
+      case 'updated_asc':
+        return 'Updated ↑';
+      case 'newest':
+      default:
+        return 'Newest';
+    }
+  }
+
   List<LeadItem> get _filteredLeads {
-    if (_selectedFilter == 'all') return _leads;
-    return _leads.where((l) => _isLeadMatchingFilter(l, _selectedFilter)).toList();
+    final list = _selectedFilter == 'all'
+        ? List<LeadItem>.from(_leads)
+        : _leads.where((l) => _isLeadMatchingFilter(l, _selectedFilter)).toList();
+
+    list.sort((a, b) {
+      switch (_currentSortBy) {
+        case 'oldest':
+          final aTs = _parseEpoch(a.assignedAt ?? a.createdAt);
+          final bTs = _parseEpoch(b.assignedAt ?? b.createdAt);
+          return aTs.compareTo(bTs);
+        case 'updated_desc':
+          final aTs = _parseEpoch(a.updatedAt ?? a.createdAt);
+          final bTs = _parseEpoch(b.updatedAt ?? b.createdAt);
+          return bTs.compareTo(aTs);
+        case 'updated_asc':
+          final aTs = _parseEpoch(a.updatedAt ?? a.createdAt);
+          final bTs = _parseEpoch(b.updatedAt ?? b.createdAt);
+          return aTs.compareTo(bTs);
+        case 'newest':
+        default:
+          final aTs = _parseEpoch(a.assignedAt ?? a.createdAt);
+          final bTs = _parseEpoch(b.assignedAt ?? b.createdAt);
+          return bTs.compareTo(aTs);
+      }
+    });
+
+    return list;
   }
 
   int _getCountForFilter(String filterId) {
@@ -132,10 +211,11 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     _telephony.checkAndRequestPermissions();
     _telephony.clearCallState();
     _api.flushOfflineQueue();
+    _telephony.callCompletedNotifier.addListener(_onCallCompleted);
 
     // Auto-sync leads and offline queue every 15 seconds silently
     _autoSyncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted && _callingLead == null) {
+      if (mounted) {
         _loadLeads(silent: true);
         _api.flushOfflineQueue();
       }
@@ -145,61 +225,21 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _autoSyncTimer?.cancel();
+    _telephony.callCompletedNotifier.removeListener(_onCallCompleted);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // When the sales rep returns to the app from the native phone call:
-    if (state == AppLifecycleState.resumed) {
-      if (_callingLead != null) {
-        _checkRecentCall(_callingLead!);
-      } else if (_telephony.activeLeadId != null) {
-        final activeId = _telephony.activeLeadId;
-        final matchedLead = _leads.cast<LeadItem?>().firstWhere(
-          (l) => l?.id == activeId,
-          orElse: () => null,
-        );
-        if (matchedLead != null) {
-          _checkRecentCall(matchedLead);
-        }
-      }
-    }
+  void _onCallCompleted() {
+    if (mounted) _loadLeads(silent: false);
   }
 
-  Future<void> _checkRecentCall(LeadItem lead) async {
-    _callingLead = null;
-
-    // Small delay to let Android finalize the CallLog entry
-    await Future.delayed(const Duration(milliseconds: 1200));
-
-    final callRecord = await _telephony.detectLastCallOutcome(
-      specificPhone: lead.phoneNumber,
-    );
-
-    await _telephony.clearCallState();
-
-    if (!mounted) return;
-
-    // If no outgoing call was placed to this lead (user backed out of native dialer),
-    // do NOT pop up the disposition dialog or log any fake/waiting time.
-    if (callRecord == null) {
-      return;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Active call & PostCallDialog handling is centralized in HomeShell
+    if (state == AppLifecycleState.resumed && mounted) {
+      _loadLeads(silent: true);
     }
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      isDismissible: false,
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
-      builder: (_) => PostCallDialog(
-        lead: lead,
-        call: callRecord,
-        onSaved: () => _loadLeads(silent: false),
-      ),
-    );
   }
 
   Future<void> _loadLeads({bool silent = false}) async {
@@ -229,7 +269,6 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _startCall(LeadItem lead) async {
-    setState(() => _callingLead = lead);
     final launched = await _telephony.makeCall(
       rawPhone: lead.phoneNumber,
       leadId: lead.id,
@@ -238,7 +277,6 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not launch phone dialer')),
       );
-      setState(() => _callingLead = null);
     }
   }
 
@@ -248,6 +286,8 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
       repEmail: widget.user.email,
       repPhone: widget.user.phoneNumber,
       contactName: lead.contactName,
+      companyName: widget.user.tenantName,
+      customTemplate: widget.user.whatsappPitchTemplate,
     );
     await _telephony.openWhatsApp(rawPhone: lead.phoneNumber, message: pitch);
   }
@@ -336,7 +376,7 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
           // Horizontal Status Filter Chips Bar
           _buildFilterChips(isDark),
 
-          // Leads Count Bar
+          // Leads Count Bar + Sort By
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
             child: Row(
@@ -352,13 +392,52 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const Row(
-                  children: [
-                    Icon(Icons.sim_card_outlined, color: Color(0xFF10B981), size: 14),
-                    SizedBox(width: 4),
-                    Text(
-                      'SIM Calling Active',
-                      style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.w600),
+                PopupMenuButton<String>(
+                  key: ValueKey('sort_$_selectedFilter'),
+                  initialValue: _currentSortBy,
+                  tooltip: 'Sort leads',
+                  onSelected: (val) => setState(() => _sortByTab[_selectedFilter] = val),
+                  color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: inputBg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: inputBorderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.sort, size: 14, color: Color(0xFF10B981)),
+                        const SizedBox(width: 4),
+                        Text(
+                          _getSortLabel(_currentSortBy),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: titleColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  itemBuilder: (ctx) => const [
+                    PopupMenuItem(
+                      value: 'newest',
+                      child: Text('Newest First', style: TextStyle(fontSize: 12)),
+                    ),
+                    PopupMenuItem(
+                      value: 'oldest',
+                      child: Text('Oldest First', style: TextStyle(fontSize: 12)),
+                    ),
+                    PopupMenuItem(
+                      value: 'updated_desc',
+                      child: Text('Recently Updated', style: TextStyle(fontSize: 12)),
+                    ),
+                    PopupMenuItem(
+                      value: 'updated_asc',
+                      child: Text('Oldest Updated', style: TextStyle(fontSize: 12)),
                     ),
                   ],
                 ),
@@ -424,12 +503,13 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
                             onRefresh: _loadLeads,
                             color: const Color(0xFF10B981),
                             child: ListView.separated(
+                              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                               padding: const EdgeInsets.all(16),
                               itemCount: filtered.length,
                               separatorBuilder: (context, index) => const SizedBox(height: 10),
                               itemBuilder: (context, index) {
                                 final lead = filtered[index];
-                                return _buildLeadCard(lead, isDark);
+                                return RepaintBoundary(child: _buildLeadCard(lead, isDark));
                               },
                             ),
                           ),
@@ -664,7 +744,9 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
                   const SizedBox(width: 8),
                   Row(
                     children: [
-                      if (lead.status.toLowerCase() == 'rnr')
+                      if (lead.status.toLowerCase() == 'rnr' ||
+                          ((lead.status.toLowerCase() == 'new' || lead.status.toLowerCase() == 'uncontacted') &&
+                              lead.rnrCount > 0))
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
@@ -677,6 +759,19 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
                           ),
                         )
                       else ...[
+                        if (lead.isDemoDone && lead.status.toLowerCase() != 'demo_done')
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.teal.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'DEMO DONE',
+                              style: TextStyle(color: Colors.teal, fontSize: 10, fontWeight: FontWeight.bold),
+                            ),
+                          ),
                         if (lead.rnrCount > 0)
                           Container(
                             margin: const EdgeInsets.only(right: 6),
@@ -817,6 +912,9 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     } else if (s == 'rnr') {
       color = Colors.amber;
       label = 'RNR';
+    } else if (s == 'invalid') {
+      color = const Color(0xFFF43F5E);
+      label = 'INVALID';
     } else if (s == 'not_interested') {
       color = const Color(0xFF64748B);
       label = 'NOT INTERESTED';
