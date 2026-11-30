@@ -336,6 +336,22 @@ class TelephonyService {
     callInitiatedTime = null;
   }
 
+  bool _shouldPreferLead(LeadItem candidate, LeadItem current) {
+    final candHasIdentity = (candidate.companyName?.trim().isNotEmpty ?? false) ||
+        (candidate.contactName?.trim().isNotEmpty ?? false);
+    final currHasIdentity = (current.companyName?.trim().isNotEmpty ?? false) ||
+        (current.contactName?.trim().isNotEmpty ?? false);
+    if (candHasIdentity != currHasIdentity) return candHasIdentity;
+
+    final candProgressed =
+        candidate.status.toLowerCase() != 'new' && candidate.status.toLowerCase() != 'uncontacted';
+    final currProgressed =
+        current.status.toLowerCase() != 'new' && current.status.toLowerCase() != 'uncontacted';
+    if (candProgressed != currProgressed) return candProgressed;
+
+    return candidate.callLogsCount > current.callLogsCount;
+  }
+
   Future<void> _ensureLeadCache({bool force = false}) async {
     final now = DateTime.now();
     if (!force &&
@@ -352,11 +368,17 @@ class TelephonyService {
         nextById[l.id] = l;
         final pSuffix = last10Digits(l.phoneNumber);
         if (pSuffix.isNotEmpty) {
-          nextBySuffix[pSuffix] = l;
+          final existing = nextBySuffix[pSuffix];
+          if (existing == null || _shouldPreferLead(l, existing)) {
+            nextBySuffix[pSuffix] = l;
+          }
         }
         final sSuffix = last10Digits(l.secondaryPhone ?? '');
         if (sSuffix.isNotEmpty) {
-          nextBySuffix[sSuffix] = l;
+          final existing = nextBySuffix[sSuffix];
+          if (existing == null || _shouldPreferLead(l, existing)) {
+            nextBySuffix[sSuffix] = l;
+          }
         }
       }
       if (nextBySuffix.isNotEmpty) {
