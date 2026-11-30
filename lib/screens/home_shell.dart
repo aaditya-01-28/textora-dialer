@@ -8,6 +8,7 @@ import '../services/agenda_reminder_service.dart';
 import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../services/telephony_service.dart';
+import '../services/theme_service.dart';
 import '../services/update_service.dart';
 import 'dashboard_screen.dart';
 import 'leads_screen.dart';
@@ -375,10 +376,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final navBg = isDark ? const Color(0xFF0F172A) : Colors.white;
-    final navBorder = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
-    final unselected = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    const selected = Color(0xFF10B981);
+    final navBg = isDark ? AppPalette.darkSurface1 : AppPalette.lightSurface1;
+    final navBorder = isDark ? AppPalette.darkHairline : AppPalette.lightHairline;
+    final unselected = isDark ? AppPalette.darkTextMuted : AppPalette.lightTextMuted;
+    final selected = isDark ? AppPalette.emeraldDark : AppPalette.emeraldLight;
 
     final screens = [
       DashboardScreen(

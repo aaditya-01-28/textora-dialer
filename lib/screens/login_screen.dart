@@ -287,8 +287,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final surface1 = isDark ? const Color(0xFF11141A) : Colors.white;
+    final hairline = isDark ? Colors.white.withValues(alpha: 0.08) : const Color(0xFFE2E8F0);
+    final textPrimary = isDark ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+    final textMuted = isDark ? const Color(0xFF8A94A6) : const Color(0xFF64748B);
+    final accent = isDark ? const Color(0xFF10B981) : const Color(0xFF059669);
+
     return Scaffold(
-      backgroundColor: const Color(0xFF090D16),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -297,31 +304,31 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Brand Header with Real Company Logo
+                // Brand Header
                 Center(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
+                      color: surface1,
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      border: Border.all(color: hairline),
                     ),
                     child: Image.asset(
                       'assets/images/logo.png',
-                      height: 54,
+                      height: 44,
                       fit: BoxFit.contain,
                       errorBuilder: (context, error, stackTrace) => Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Image.asset('assets/images/icon.png', height: 42, width: 42),
+                          Image.asset('assets/images/icon.png', height: 36, width: 36),
                           const SizedBox(width: 10),
-                          const Text(
+                          Text(
                             'Textora',
                             style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
+                              color: textPrimary,
+                              fontSize: 20,
                               fontWeight: FontWeight.w600,
-                              letterSpacing: 0.2,
+                              letterSpacing: -0.2,
                             ),
                           ),
                         ],
@@ -329,42 +336,42 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
 
-                const Text(
+                Text(
                   'Textora Engage',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 24,
+                    fontSize: 22,
                     fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                    letterSpacing: -0.2,
+                    color: textPrimary,
+                    letterSpacing: -0.3,
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Field Caller & Auto-Sync Dialer',
+                Text(
+                  'Field caller & auto-sync dialer',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF10B981),
+                    color: accent,
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
 
                 // Error Banner
                 if (_errorMessage != null) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.redAccent.withValues(alpha: 0.5)),
+                      color: Colors.red.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline, color: Colors.redAccent, size: 20),
+                        const Icon(Icons.error_outline, color: Colors.redAccent, size: 18),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
@@ -382,21 +389,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 TextField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    labelText: 'Work Email',
-                    labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
-                    prefixIcon: const Icon(Icons.email_outlined, color: Color(0xFF64748B)),
-                    filled: true,
-                    fillColor: const Color(0xFF1E293B),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
-                    ),
+                  decoration: const InputDecoration(
+                    labelText: 'Work email',
+                    prefixIcon: Icon(Icons.email_outlined, size: 20),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -405,34 +400,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 TextField(
                   controller: _passwordController,
                   obscureText: _obscurePassword,
-                  style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     labelText: 'Password',
-                    labelStyle: const TextStyle(color: Color(0xFF94A3B8)),
-                    prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF64748B)),
+                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
                     suffixIcon: IconButton(
                       icon: Icon(
                         _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                        color: const Color(0xFF64748B),
                         size: 20,
                       ),
                       onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                    ),
-                    filled: true,
-                    fillColor: const Color(0xFF1E293B),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
                     ),
                   ),
                 ),
                 const SizedBox(height: 10),
 
-                // Forgot Password Option (Right-Aligned, Clean & Accessible)
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
@@ -441,27 +422,24 @@ class _LoginScreenState extends State<LoginScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       minimumSize: Size.zero,
                     ),
-                    child: const Text(
+                    child: Text(
                       'Forgot password?',
                       style: TextStyle(
-                        color: Color(0xFF10B981),
+                        color: accent,
                         fontSize: 13,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
 
                 // Submit Button
                 ElevatedButton(
                   onPressed: _isLoading ? null : _handleLogin,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF059669),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   child: _isLoading
                       ? const SizedBox(
@@ -469,50 +447,44 @@ class _LoginScreenState extends State<LoginScreen> {
                           width: 20,
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Text(
-                          'Sign In & Connect',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                        ),
+                      : const Text('Sign in & connect'),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
-                // Zero-Telemetry Privacy Assurance Card
+                // Privacy Card
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF0F172A),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFF1E293B)),
+                    color: surface1,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: hairline),
                   ),
-                  child: const Row(
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(Icons.shield_outlined, color: Color(0xFF10B981), size: 18),
-                      SizedBox(width: 10),
+                      Icon(Icons.shield_outlined, color: accent, size: 18),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Zero-Telemetry Protocol: All call durations and timestamps are synced directly to your company server over encrypted HTTPS. No third-party data tracking or ads.',
-                          style: TextStyle(color: Color(0xFF64748B), fontSize: 11, height: 1.4),
+                          'Zero-Telemetry: Call durations and timestamps sync directly to your company server over HTTPS.',
+                          style: TextStyle(color: textMuted, fontSize: 11.5, height: 1.4),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
 
-                // Version Identifier
                 Center(
                   child: Text(
                     'Textora Companion $_appVersion',
-                    style: const TextStyle(
-                      color: Color(0xFF64748B),
+                    style: TextStyle(
+                      color: textMuted,
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.3,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
               ],
             ),
           ),
