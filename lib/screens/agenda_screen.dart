@@ -109,7 +109,7 @@ class _AgendaScreenState extends State<AgendaScreen> with WidgetsBindingObserver
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Agenda task marked as completed ✅'),
+          content: Text('Agenda task marked as completed'),
           backgroundColor: Color(0xFF059669),
           behavior: SnackBarBehavior.floating,
           duration: Duration(seconds: 2),
@@ -264,7 +264,7 @@ class _AgendaScreenState extends State<AgendaScreen> with WidgetsBindingObserver
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'All Caught Up!',
+                            'All caught up',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 18,

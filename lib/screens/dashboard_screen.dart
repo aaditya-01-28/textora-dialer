@@ -129,7 +129,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           SnackBar(
             backgroundColor: const Color(0xFF059669),
             content: Text(
-              synced > 0 ? 'Synced $synced offline calls successfully!' : 'All calls are up-to-date with CRM.',
+              synced > 0 ? 'Synced $synced offline calls' : 'All calls are up-to-date with CRM',
               style: const TextStyle(fontWeight: FontWeight.bold),
             ),
           ),
@@ -918,15 +918,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cardBorder, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cardBorder, width: 1),
+        boxShadow: isDark
+            ? []
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -940,14 +942,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   title,
                   style: TextStyle(
                     color: subColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              Icon(icon, color: iconColor, size: 20),
+              Icon(icon, color: iconColor, size: 18),
             ],
           ),
           Text(
@@ -955,8 +957,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             style: TextStyle(
               color: titleColor,
               fontSize: 24,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.5,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           Text(
