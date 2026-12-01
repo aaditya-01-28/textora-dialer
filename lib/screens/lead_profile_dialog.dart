@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../models/catalog_item.dart';
 import '../models/lead_item.dart';
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
@@ -49,6 +50,7 @@ class _LeadProfileDialogState extends State<LeadProfileDialog> {
   late String _selectedVertical;
   List<String> _selectedServices = [];
   List<String> _selectedLanguages = [];
+  List<CatalogItem> _catalogItems = [];
 
   static const List<String> _statusOptions = [
     'new',
@@ -137,6 +139,15 @@ class _LeadProfileDialogState extends State<LeadProfileDialog> {
     'Email Marketing',
   ];
 
+  List<String> get _availableServiceOptions {
+    final catalog = _catalogItems.isNotEmpty
+        ? _catalogItems.where((c) => c.isActive).map((c) => c.name).toList()
+        : (widget.user?.planTier == null || widget.user?.planTier == 'internal')
+            ? _serviceOptions
+            : const <String>[];
+    return <String>{...catalog, ..._selectedServices}.toList();
+  }
+
   static const List<String> _languageOptions = [
     'English',
     'Hindi',
@@ -157,8 +168,16 @@ class _LeadProfileDialogState extends State<LeadProfileDialog> {
   void initState() {
     super.initState();
     _currentLead = widget.lead;
+    _catalogItems = widget.user?.catalog ?? [];
     _initControllers();
     _fetchLeadDetails();
+    if (_catalogItems.isEmpty) {
+      StorageService().getUserProfile().then((prof) {
+        if (mounted && prof != null && prof.catalog.isNotEmpty) {
+          setState(() => _catalogItems = prof.catalog);
+        }
+      });
+    }
   }
 
   void _initControllers() {
@@ -769,9 +788,9 @@ class _LeadProfileDialogState extends State<LeadProfileDialog> {
           ),
           const SizedBox(height: 12),
           _buildMultiSelectField(
-            label: 'Interested Services (Multi-Select)',
+            label: 'Interested Products / Services (Multi-Select)',
             selectedItems: _selectedServices,
-            allItems: _serviceOptions,
+            allItems: _availableServiceOptions,
             primaryColor: const Color(0xFF10B981),
             isDark: isDark,
             titleColor: titleColor,

@@ -213,11 +213,25 @@ void main() {
           'maxUsers': 30,
           'brandPrimaryColor': '#10B981',
           'whatsappPitchTemplate': 'Hello {{contactName}}',
+          'catalog': [
+            {
+              'id': 'cat-1',
+              'itemType': 'product',
+              'category': 'Software',
+              'subcategory': 'CRM',
+              'name': 'Engage Pro Annual',
+              'defaultPrice': 12000,
+              'isActive': true,
+            }
+          ],
         },
       });
       expect(parsedProfile.tenantName, equals('Acme Logistics'));
       expect(parsedProfile.maxUsers, equals(30));
       expect(parsedProfile.whatsappPitchTemplate, equals('Hello {{contactName}}'));
+      expect(parsedProfile.catalog.length, equals(1));
+      expect(parsedProfile.catalog.first.groupLabel, equals('Product • Software › CRM'));
+      expect(parsedProfile.catalog.first.name, equals('Engage Pro Annual'));
 
       final tel = TelephonyService();
       tel.activeDialedNumber = '9876543210';

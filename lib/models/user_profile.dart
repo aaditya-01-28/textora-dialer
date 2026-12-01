@@ -1,3 +1,5 @@
+import 'catalog_item.dart';
+
 class UserProfile {
   final String id;
   final String fullName;
@@ -18,6 +20,7 @@ class UserProfile {
   final String? whatsappPitchTemplate;
   final String? subscriptionStatus;
   final int? maxUsers;
+  final List<CatalogItem> catalog;
 
   UserProfile({
     required this.id,
@@ -39,11 +42,19 @@ class UserProfile {
     this.whatsappPitchTemplate,
     this.subscriptionStatus,
     this.maxUsers,
+    this.catalog = const [],
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final tenantObj = json['tenant'] as Map<String, dynamic>?;
     final counts = json['_count'] as Map<String, dynamic>?;
+    final rawCatalog = (tenantObj?['catalog'] ?? json['catalog']) as List?;
+    final parsedCatalog = rawCatalog
+            ?.whereType<Map>()
+            .map((e) => CatalogItem.fromJson(Map<String, dynamic>.from(e)))
+            .where((c) => c.name.trim().isNotEmpty)
+            .toList() ??
+        const <CatalogItem>[];
 
     return UserProfile(
       id: json['id']?.toString() ?? '',
@@ -80,6 +91,7 @@ class UserProfile {
       maxUsers: (tenantObj?['maxUsers'] is num)
           ? (tenantObj!['maxUsers'] as num).toInt()
           : (json['maxUsers'] is num ? (json['maxUsers'] as num).toInt() : null),
+      catalog: parsedCatalog,
     );
   }
 
@@ -104,6 +116,7 @@ class UserProfile {
       if (whatsappPitchTemplate != null) 'whatsappPitchTemplate': whatsappPitchTemplate,
       if (subscriptionStatus != null) 'subscriptionStatus': subscriptionStatus,
       if (maxUsers != null) 'maxUsers': maxUsers,
+      if (catalog.isNotEmpty) 'catalog': catalog.map((c) => c.toJson()).toList(),
     };
   }
 
