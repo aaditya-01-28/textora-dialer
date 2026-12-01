@@ -213,8 +213,8 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     _api.flushOfflineQueue();
     _telephony.callCompletedNotifier.addListener(_onCallCompleted);
 
-    // Auto-sync leads and offline queue every 15 seconds silently
-    _autoSyncTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    // Auto-sync leads and offline queue every 60 seconds silently
+    _autoSyncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) {
         _loadLeads(silent: true);
         _api.flushOfflineQueue();

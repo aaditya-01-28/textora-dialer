@@ -51,8 +51,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _loadAppVersion();
     _telephony.callCompletedNotifier.addListener(_onCallCompleted);
 
-    // Real-time automatic background refresh every 15 seconds
-    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    // Automatic background refresh every 60 seconds
+    _refreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (mounted) {
         _loadDashboard(silent: true);
         _checkOfflineCalls();

@@ -38,7 +38,7 @@ class _AgendaScreenState extends State<AgendaScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
     _loadAgenda();
     _telephony.callCompletedNotifier.addListener(_onCallCompleted);
-    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _refreshTimer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (mounted) _loadAgenda(silent: true);
     });
   }
