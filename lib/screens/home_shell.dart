@@ -193,6 +193,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           queueLabel: queueLabel,
           onDismissed: () async {
             await StorageService().markCallSignatureProcessed(signature);
+            await StorageService().addSkippedCall(
+              signature: signature,
+              lead: lead,
+              call: call,
+              isInbound: isInboundCall,
+            );
             // Talk-time protection: ONLY auto-log when explicitly Skipped AND not already logged manually on server
             if (call.durationSeconds > 0) {
               try {
@@ -216,13 +222,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     logSource: isInboundCall ? 'inbound_sim' : 'apk_manual',
                   ));
                   TelephonyService().clearCaches();
-                  TelephonyService().notifyCallCompleted();
                 }
               } catch (_) {}
             }
+            TelephonyService().notifyCallCompleted();
           },
           onSaved: () async {
             await StorageService().markCallSignatureProcessed(signature);
+            await StorageService().removeSkippedCall(signature);
             _refreshProfile();
           },
         ),

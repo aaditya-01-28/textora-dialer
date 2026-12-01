@@ -206,12 +206,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
             (chunk) {
               sink.add(chunk);
               receivedBytes += chunk.length;
-              if (mounted && totalBytes > 0) {
+              if (mounted) {
                 setState(() {
-                  _progress = receivedBytes / totalBytes;
-                  final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
-                  final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
-                  _downloadStatus = 'Downloading: $mbReceived MB / $mbTotal MB (${(_progress * 100).toInt()}%)';
+                  if (totalBytes > 0) {
+                    _progress = receivedBytes / totalBytes;
+                    final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+                    final mbTotal = (totalBytes / (1024 * 1024)).toStringAsFixed(1);
+                    _downloadStatus = 'Downloading: $mbReceived MB / $mbTotal MB (${(_progress * 100).toInt()}%)';
+                  } else {
+                    final mbReceived = (receivedBytes / (1024 * 1024)).toStringAsFixed(1);
+                    _downloadStatus = 'Downloading: $mbReceived MB...';
+                  }
                 });
               }
             },

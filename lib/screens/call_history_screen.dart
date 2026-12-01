@@ -7,6 +7,7 @@ import '../services/storage_service.dart';
 import '../services/telephony_service.dart';
 import 'lead_profile_dialog.dart';
 import 'phone_log_sync_sheet.dart';
+import 'post_call_dialog.dart';
 
 class CallHistoryScreen extends StatefulWidget {
   final UserProfile? user;
@@ -24,6 +25,7 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
 
   List<CallSyncItem> _allCalls = [];
   List<CallSyncItem> _filteredCalls = [];
+  List<Map<String, dynamic>> _skippedCalls = [];
   bool _isLoading = true;
   bool _isSyncing = false;
   UserProfile? _currentUser;
@@ -174,10 +176,12 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     }
 
     final merged = callMap.values.toList();
+    final skipped = await _storage.getSkippedCalls();
 
     if (mounted) {
       setState(() {
         _allCalls = merged;
+        _skippedCalls = skipped;
         _rebuildRnrAttemptMap();
         _applyFiltersAndSort();
         _isLoading = false;
@@ -199,6 +203,271 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
         ),
       );
     }
+  }
+
+  Future<void> _disposeSkippedQueue(List<Map<String, dynamic>> queue) async {
+    for (int i = 0; i < queue.length; i++) {
+      if (!mounted) break;
+      final item = queue[i];
+      final lead = item['lead'] as LeadItem;
+      final call = item['call'] as CallSyncItem;
+      final sig = item['signature'] as String;
+      final isInbound = item['isInbound'] == true;
+      bool savedThis = false;
+
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: true,
+        enableDrag: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => PostCallDialog(
+          lead: lead,
+          call: call,
+          isInbound: isInbound,
+          isAutoDetectedOutbound: !isInbound,
+          queueLabel: queue.length > 1 ? '${i + 1} of ${queue.length}' : null,
+          onSaved: () async {
+            savedThis = true;
+            await _storage.markCallSignatureProcessed(sig);
+            await _storage.removeSkippedCall(sig);
+          },
+        ),
+      );
+
+      if (!savedThis && i + 1 < queue.length && mounted) {
+        final cont = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Continue Remaining Calls?'),
+            content: Text(
+              'You skipped ${call.phoneNumber}. Continue disposing the remaining ${queue.length - i - 1} call(s)?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Stop Queue'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981)),
+                child: const Text('Next Call', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+        if (cont != true) break;
+      }
+    }
+
+    if (mounted) {
+      await _loadHistory();
+    }
+  }
+
+  Future<void> _openSkippedCallsSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheetBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final cardBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC);
+    final borderColor = isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.82,
+            ),
+            decoration: BoxDecoration(
+              color: sheetBg,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: borderColor,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 22),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Skipped Calls (${_skippedCalls.length})',
+                                  style: TextStyle(
+                                    color: titleColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                Text(
+                                  'Calls skipped from auto-popup waiting for proper disposition',
+                                  style: TextStyle(color: subColor, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(Icons.close_rounded, color: subColor),
+                            onPressed: () => Navigator.pop(ctx),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: borderColor),
+                if (_skippedCalls.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      'All skipped calls have been disposed ✅',
+                      style: TextStyle(color: subColor, fontSize: 13),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _skippedCalls.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (_, idx) {
+                        final item = _skippedCalls[idx];
+                        final lead = item['lead'] as LeadItem;
+                        final call = item['call'] as CallSyncItem;
+                        final sig = item['signature'] as String;
+                        final isInbound = item['isInbound'] == true;
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cardBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: (isInbound ? Colors.blue : const Color(0xFF10B981))
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  isInbound ? Icons.call_received_rounded : Icons.call_made_rounded,
+                                  size: 16,
+                                  color: isInbound ? Colors.blue : const Color(0xFF10B981),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      lead.displayTitle,
+                                      style: TextStyle(
+                                        color: titleColor,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${call.phoneNumber} • ${_formatDuration(call.durationSeconds)} • ${_formatCallTime(call.callTimestamp)}',
+                                      style: TextStyle(color: subColor, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () async {
+                                  Navigator.pop(ctx);
+                                  await _disposeSkippedQueue([item]);
+                                },
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.14),
+                                ),
+                                child: const Text(
+                                  'Dispose',
+                                  style: TextStyle(
+                                    color: Color(0xFF10B981),
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: Icon(Icons.close_rounded, size: 18, color: subColor),
+                                tooltip: 'Dismiss',
+                                onPressed: () async {
+                                  await _storage.removeSkippedCall(sig);
+                                  final updated = await _storage.getSkippedCalls();
+                                  if (mounted) {
+                                    setState(() => _skippedCalls = updated);
+                                  }
+                                  setSheetState(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                if (_skippedCalls.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          final queueCopy = List<Map<String, dynamic>>.from(_skippedCalls);
+                          Navigator.pop(ctx);
+                          await _disposeSkippedQueue(queueCopy);
+                        },
+                        icon: const Icon(Icons.playlist_add_check_rounded, color: Colors.white),
+                        label: Text(
+                          'Dispose All (${_skippedCalls.length})',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF10B981),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _applyFiltersAndSort() {
@@ -816,6 +1085,64 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
               ],
             ),
           ),
+
+          // Skipped Calls Sync Banner
+          if (_skippedCalls.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: InkWell(
+                onTap: _openSkippedCallsSheet,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: isDark ? 0.16 : 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.pending_actions_rounded, color: Colors.amber, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${_skippedCalls.length} Skipped Call(s) Pending Disposition',
+                              style: TextStyle(
+                                color: titleColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                            ),
+                            Text(
+                              'Tap to sync & update disposition for remaining phone dialer calls',
+                              style: TextStyle(color: subColor, fontSize: 10),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: Colors.amber,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text(
+                          'Sync Now',
+                          style: TextStyle(
+                            color: Colors.black,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           // Count indicator
           Padding(

@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_profile.dart';
 import '../models/call_sync_item.dart';
+import '../models/lead_item.dart';
 
 /// Privacy-First Local Encrypted Storage Service
 /// Uses Android KeyStore (hardware-backed AES-256) to ensure credentials
@@ -304,5 +305,73 @@ class StorageService {
     }
     final encoded = nextList.map((e) => jsonEncode(e.toJson())).toList();
     await prefs.setStringList(_keyCallQueue, encoded);
+  }
+
+  static const String _keySkippedCallsQueue = 'skipped_calls_queue';
+
+  Future<List<Map<String, dynamic>>> getSkippedCalls() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawList = prefs.getStringList(_keySkippedCallsQueue) ?? [];
+    final results = <Map<String, dynamic>>[];
+    for (final raw in rawList) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final leadJson = decoded['lead'] as Map<String, dynamic>?;
+        final callJson = decoded['call'] as Map<String, dynamic>?;
+        final signature = decoded['signature']?.toString() ?? '';
+        if (leadJson == null || callJson == null || signature.isEmpty) continue;
+        results.add({
+          'signature': signature,
+          'isInbound': decoded['isInbound'] == true,
+          'skippedAt': decoded['skippedAt']?.toString() ?? '',
+          'lead': LeadItem.fromJson(leadJson),
+          'call': CallSyncItem.fromJson(callJson),
+        });
+      } catch (_) {}
+    }
+    return results;
+  }
+
+  Future<void> addSkippedCall({
+    required String signature,
+    required LeadItem lead,
+    required CallSyncItem call,
+    required bool isInbound,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawList = prefs.getStringList(_keySkippedCallsQueue) ?? [];
+    final filtered = <String>[];
+    for (final raw in rawList) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        if (decoded['signature']?.toString() == signature) continue;
+        filtered.add(raw);
+      } catch (_) {}
+    }
+    filtered.insert(
+      0,
+      jsonEncode({
+        'signature': signature,
+        'isInbound': isInbound,
+        'skippedAt': DateTime.now().toIso8601String(),
+        'lead': lead.toJson(),
+        'call': call.toJson(),
+      }),
+    );
+    await prefs.setStringList(_keySkippedCallsQueue, filtered.take(100).toList());
+  }
+
+  Future<void> removeSkippedCall(String signature) async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawList = prefs.getStringList(_keySkippedCallsQueue) ?? [];
+    final filtered = <String>[];
+    for (final raw in rawList) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        if (decoded['signature']?.toString() == signature) continue;
+        filtered.add(raw);
+      } catch (_) {}
+    }
+    await prefs.setStringList(_keySkippedCallsQueue, filtered);
   }
 }

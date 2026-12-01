@@ -441,7 +441,6 @@ class _PhoneLogSyncSheetState extends State<PhoneLogSyncSheet> {
                             },
                           ),
                         ),
-                      if (widget.lead != null)
                         FilterChip(
                           label: const Text('Missing Only'),
                           selected: _showOnlyMissing,
