@@ -190,7 +190,7 @@ class _AgendaScreenState extends State<AgendaScreen> with WidgetsBindingObserver
               ),
             ),
             Text(
-              'Agenda & Reminders',
+              'Tasks & Reminders',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,

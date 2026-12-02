@@ -146,14 +146,20 @@ class ApiService {
     return false;
   }
 
-  /// Fetch Assigned Leads for the Logged-In Sales Rep
-  Future<List<LeadItem>> getLeads({int page = 1, String? search, String? status}) async {
+  /// Fetch Assigned Leads for the Logged-In Sales Rep (or filtered repId for Managers/Admins)
+  Future<List<LeadItem>> getLeads({
+    int page = 1,
+    String? search,
+    String? status,
+    String? repId,
+  }) async {
     final baseUrl = await _storage.getBaseUrl();
     final queryParams = <String, String>{
       'page': page.toString(),
       'limit': '10000',
       if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       if (status != null && status != 'all') 'status': status,
+      if (repId != null && repId.isNotEmpty) 'repId': repId,
     };
 
     final url = Uri.parse('$baseUrl/api/leads').replace(queryParameters: queryParams);
@@ -278,12 +284,13 @@ class ApiService {
     }
   }
 
-  /// Fetch Call Logs from CRM Backend (with optional dateFrom, dateTo, disposition, search)
+  /// Fetch Call Logs from CRM Backend (with optional dateFrom, dateTo, disposition, search, repId)
   Future<List<CallSyncItem>> getCallLogs({
     String? dateFrom,
     String? dateTo,
     String? disposition,
     String? search,
+    String? repId,
     int limit = 100,
   }) async {
     final baseUrl = await _storage.getBaseUrl();
@@ -293,6 +300,7 @@ class ApiService {
       if (dateTo != null && dateTo.isNotEmpty) 'dateTo': dateTo,
       if (disposition != null && disposition.isNotEmpty) 'disposition': disposition,
       if (search != null && search.isNotEmpty) 'search': search,
+      if (repId != null && repId.isNotEmpty) 'repId': repId,
     };
     final uri = Uri.parse('$baseUrl/api/calls').replace(queryParameters: queryParams);
 

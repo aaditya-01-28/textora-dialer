@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/dashboard_stats.dart';
 import '../models/lead_item.dart';
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
@@ -22,7 +23,10 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
   final _searchController = TextEditingController();
 
   List<LeadItem> _leads = [];
+  List<DashboardTeamMember> _teamMembers = [];
+  String? _selectedRepId;
   bool _isLoading = true;
+  bool _isDialingNext = false;
   String? _error;
   Timer? _autoSyncTimer;
 
@@ -205,6 +209,10 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (widget.user.isManagerOrAbove) {
+      _selectedRepId = widget.user.id;
+      _loadTeamMembers();
+    }
     WidgetsBinding.instance.addObserver(this);
     _loadTabOrder();
     _loadLeads();
@@ -242,6 +250,39 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _loadTeamMembers() async {
+    try {
+      final stats = await _api.getDashboardStats(period: 'today');
+      if (mounted && stats != null) {
+        setState(() => _teamMembers = stats.teamMembers);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _dialNextAssignedLead() async {
+    if (_isDialingNext) return;
+    setState(() => _isDialingNext = true);
+    try {
+      final nextLead = await _api.getNextQueueLead();
+      if (!mounted) return;
+      if (nextLead == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No pending New/RNR leads assigned to you in queue')),
+        );
+        return;
+      }
+      await _startCall(nextLead);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to fetch next assigned lead')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDialingNext = false);
+    }
+  }
+
   Future<void> _loadLeads({bool silent = false}) async {
     if (!silent) {
       setState(() {
@@ -251,7 +292,10 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
     }
 
     try {
-      final list = await _api.getLeads(search: _searchController.text);
+      final list = await _api.getLeads(
+        search: _searchController.text,
+        repId: widget.user.isManagerOrAbove ? _selectedRepId : null,
+      );
       if (mounted) {
         setState(() {
           _leads = list;
@@ -330,6 +374,20 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          TextButton.icon(
+            onPressed: _isDialingNext ? null : _dialNextAssignedLead,
+            icon: _isDialingNext
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF10B981)),
+                  )
+                : const Icon(Icons.phone_forwarded_rounded, size: 17, color: Color(0xFF10B981)),
+            label: const Text(
+              'Dial Next',
+              style: TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold),
+            ),
+          ),
           IconButton(
             icon: Icon(Icons.refresh, color: isDark ? Colors.white70 : const Color(0xFF475569)),
             onPressed: _loadLeads,
@@ -372,6 +430,10 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
+
+          // Manager / Admin Scope Selector (My Assigned Leads vs All Team / Rep)
+          if (widget.user.isManagerOrAbove)
+            _buildScopeBar(isDark, titleColor, hintColor, inputBg, inputBorderColor),
 
           // Horizontal Status Filter Chips Bar
           _buildFilterChips(isDark),
@@ -945,6 +1007,210 @@ class _LeadsScreenState extends State<LeadsScreen> with WidgetsBindingObserver {
       child: Text(
         label,
         style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _buildScopeBar(
+    bool isDark,
+    Color titleColor,
+    Color hintColor,
+    Color inputBg,
+    Color borderColor,
+  ) {
+    final isMine = _selectedRepId == widget.user.id;
+    final isAll = _selectedRepId == null;
+    final selectedMember = (!isMine && !isAll && _teamMembers.isNotEmpty)
+        ? _teamMembers.where((m) => m.id == _selectedRepId).firstOrNull
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          _buildScopePill(
+            label: 'My Leads',
+            selected: isMine,
+            isDark: isDark,
+            onTap: () {
+              if (!isMine) {
+                setState(() => _selectedRepId = widget.user.id);
+                _loadLeads();
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+          _buildScopePill(
+            label: 'All Team',
+            selected: isAll,
+            isDark: isDark,
+            onTap: () {
+              if (!isAll) {
+                setState(() => _selectedRepId = null);
+                _loadLeads();
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: InkWell(
+              onTap: () => _showTeamPickerModal(isDark, titleColor, hintColor),
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: selectedMember != null
+                      ? const Color(0xFF10B981).withValues(alpha: 0.14)
+                      : inputBg,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: selectedMember != null
+                        ? const Color(0xFF10B981)
+                        : borderColor,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.person_search_rounded,
+                      size: 14,
+                      color: selectedMember != null ? const Color(0xFF10B981) : hintColor,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        selectedMember?.fullName ?? 'Filter Rep',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: selectedMember != null ? const Color(0xFF10B981) : titleColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(Icons.arrow_drop_down_rounded, size: 16, color: hintColor),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScopePill({
+    required String label,
+    required bool selected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? const Color(0xFF059669)
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: selected
+                ? const Color(0xFF10B981)
+                : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+            color: selected
+                ? Colors.white
+                : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showTeamPickerModal(bool isDark, Color titleColor, Color hintColor) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+              child: Row(
+                children: [
+                  Text(
+                    'Select Team Member',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: titleColor),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: Icon(Icons.close, color: hintColor),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.person_pin_rounded, color: Color(0xFF10B981)),
+                    title: Text('My Assigned Leads (${widget.user.fullName})', style: TextStyle(color: titleColor, fontSize: 14, fontWeight: FontWeight.w600)),
+                    trailing: _selectedRepId == widget.user.id ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedRepId = widget.user.id);
+                      _loadLeads();
+                    },
+                  ),
+                  ListTile(
+                    leading: Icon(Icons.groups_rounded, color: hintColor),
+                    title: Text('All Team Leads', style: TextStyle(color: titleColor, fontSize: 14, fontWeight: FontWeight.w600)),
+                    trailing: _selectedRepId == null ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedRepId = null);
+                      _loadLeads();
+                    },
+                  ),
+                  const Divider(height: 1),
+                  ..._teamMembers.map((m) => ListTile(
+                        leading: CircleAvatar(
+                          radius: 15,
+                          backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.15),
+                          child: Text(
+                            m.fullName.isNotEmpty ? m.fullName[0].toUpperCase() : 'R',
+                            style: const TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        title: Text(m.fullName, style: TextStyle(color: titleColor, fontSize: 14)),
+                        subtitle: Text(m.role.replaceAll('_', ' '), style: TextStyle(color: hintColor, fontSize: 11)),
+                        trailing: _selectedRepId == m.id ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          setState(() => _selectedRepId = m.id);
+                          _loadLeads();
+                        },
+                      )),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

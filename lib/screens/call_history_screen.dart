@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/call_sync_item.dart';
+import '../models/dashboard_stats.dart';
 import '../models/lead_item.dart';
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
@@ -29,6 +30,8 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   bool _isLoading = true;
   bool _isSyncing = false;
   UserProfile? _currentUser;
+  List<DashboardTeamMember> _teamMembers = [];
+  String? _selectedRepId;
 
   // Search & Filter state
   final TextEditingController _searchController = TextEditingController();
@@ -97,7 +100,10 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   void initState() {
     super.initState();
     _currentUser = widget.user;
-    if (_currentUser == null) {
+    if (_currentUser?.isManagerOrAbove == true) {
+      _selectedRepId = _currentUser!.id;
+      _loadTeamMembers();
+    } else if (_currentUser == null) {
       _loadCurrentUser();
     }
     _loadHistory();
@@ -118,20 +124,48 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
   Future<void> _loadCurrentUser() async {
     final profile = await _storage.getUserProfile();
     if (mounted && profile != null) {
-      setState(() => _currentUser = profile);
+      final needsReload = profile.isManagerOrAbove && _selectedRepId == null;
+      setState(() {
+        _currentUser = profile;
+        if (needsReload) {
+          _selectedRepId = profile.id;
+        }
+      });
+      if (profile.isManagerOrAbove) {
+        _loadTeamMembers();
+      }
+      if (needsReload) {
+        _loadHistory();
+      }
     }
+  }
+
+  Future<void> _loadTeamMembers() async {
+    try {
+      final stats = await _api.getDashboardStats(period: 'today');
+      if (mounted && stats != null) {
+        setState(() => _teamMembers = stats.teamMembers);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadHistory() async {
     setState(() => _isLoading = true);
 
-    // 1. Load local offline queue and history
-    final localList = await _storage.getCallHistory();
+    final isMgr = _currentUser?.isManagerOrAbove == true;
+    final currentUserId = _currentUser?.id;
+    final viewingOwnCalls = !isMgr || (currentUserId != null && _selectedRepId == currentUserId);
+
+    // 1. Load local offline queue and history (only when viewing own calls)
+    final localList = viewingOwnCalls ? await _storage.getCallHistory() : <CallSyncItem>[];
 
     // 2. Fetch server call logs in background to merge
     List<CallSyncItem> serverList = [];
     try {
-      serverList = await _api.getCallLogs(limit: 150);
+      serverList = await _api.getCallLogs(
+        limit: 150,
+        repId: isMgr ? _selectedRepId : null,
+      );
     } catch (_) {}
 
     // 3. Merge server-authoritative logs first, then keep ONLY unsynced local calls or non-duplicate local items
@@ -942,6 +976,12 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
                 ),
                 const SizedBox(height: 10),
 
+                // Manager / Admin Scope Selector (My Calls vs All Team / Rep)
+                if (_currentUser?.isManagerOrAbove == true) ...[
+                  _buildScopeBar(isDark, titleColor, subColor, borderColor),
+                  const SizedBox(height: 10),
+                ],
+
                 // Date Filters & Sort Row
                 Row(
                   children: [
@@ -1406,5 +1446,205 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
       default:
         return 'Newest';
     }
+  }
+
+  Widget _buildScopeBar(bool isDark, Color titleColor, Color subColor, Color borderColor) {
+    final myId = _currentUser?.id;
+    final isMine = myId != null && _selectedRepId == myId;
+    final isAll = _selectedRepId == null;
+    final selectedMember = (!isMine && !isAll && _teamMembers.isNotEmpty)
+        ? _teamMembers.where((m) => m.id == _selectedRepId).firstOrNull
+        : null;
+    final inputBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
+
+    return Row(
+      children: [
+        _buildScopePill(
+          label: 'My Calls',
+          selected: isMine,
+          isDark: isDark,
+          onTap: () {
+            if (!isMine && myId != null) {
+              setState(() => _selectedRepId = myId);
+              _loadHistory();
+            }
+          },
+        ),
+        const SizedBox(width: 8),
+        _buildScopePill(
+          label: 'All Team',
+          selected: isAll,
+          isDark: isDark,
+          onTap: () {
+            if (!isAll) {
+              setState(() => _selectedRepId = null);
+              _loadHistory();
+            }
+          },
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: InkWell(
+            onTap: () => _showTeamPickerModal(isDark, titleColor, subColor),
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: selectedMember != null
+                    ? const Color(0xFF10B981).withValues(alpha: 0.14)
+                    : inputBg,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: selectedMember != null ? const Color(0xFF10B981) : borderColor,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.person_search_rounded,
+                    size: 14,
+                    color: selectedMember != null ? const Color(0xFF10B981) : subColor,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      selectedMember?.fullName ?? 'Filter Rep',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: selectedMember != null ? const Color(0xFF10B981) : titleColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(Icons.arrow_drop_down_rounded, size: 16, color: subColor),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildScopePill({
+    required String label,
+    required bool selected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? const Color(0xFF059669)
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: selected
+                ? const Color(0xFF10B981)
+                : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+            color: selected
+                ? Colors.white
+                : (isDark ? const Color(0xFFCBD5E1) : const Color(0xFF475569)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showTeamPickerModal(bool isDark, Color titleColor, Color subColor) {
+    final myId = _currentUser?.id;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+              child: Row(
+                children: [
+                  Text(
+                    'Select Team Member',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: titleColor),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: Icon(Icons.close, color: subColor),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  if (myId != null)
+                    ListTile(
+                      leading: const Icon(Icons.person_pin_rounded, color: Color(0xFF10B981)),
+                      title: Text(
+                        'My Call Logs (${_currentUser?.fullName ?? 'Me'})',
+                        style: TextStyle(color: titleColor, fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                      trailing: _selectedRepId == myId ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        setState(() => _selectedRepId = myId);
+                        _loadHistory();
+                      },
+                    ),
+                  ListTile(
+                    leading: Icon(Icons.groups_rounded, color: subColor),
+                    title: Text('All Team Calls', style: TextStyle(color: titleColor, fontSize: 14, fontWeight: FontWeight.w600)),
+                    trailing: _selectedRepId == null ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() => _selectedRepId = null);
+                      _loadHistory();
+                    },
+                  ),
+                  const Divider(height: 1),
+                  ..._teamMembers.map((m) => ListTile(
+                        leading: CircleAvatar(
+                          radius: 15,
+                          backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.15),
+                          child: Text(
+                            m.fullName.isNotEmpty ? m.fullName[0].toUpperCase() : 'R',
+                            style: const TextStyle(color: Color(0xFF10B981), fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        title: Text(m.fullName, style: TextStyle(color: titleColor, fontSize: 14)),
+                        subtitle: Text(m.role.replaceAll('_', ' '), style: TextStyle(color: subColor, fontSize: 11)),
+                        trailing: _selectedRepId == m.id ? const Icon(Icons.check, color: Color(0xFF10B981)) : null,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          setState(() => _selectedRepId = m.id);
+                          _loadHistory();
+                        },
+                      )),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
