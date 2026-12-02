@@ -455,7 +455,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 BottomNavigationBarItem(
                   icon: _buildBadgeIcon(Icons.event_note_outlined, pendingCount),
                   activeIcon: _buildBadgeIcon(Icons.event_note_rounded, pendingCount),
-                  label: 'Task',
+                  label: 'Tasks',
                   tooltip: 'Follow-Up Tasks & Reminders',
                 ),
                 const BottomNavigationBarItem(

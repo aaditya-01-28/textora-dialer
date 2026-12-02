@@ -341,7 +341,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               valueListenable: AgendaReminderService().pendingCountNotifier,
               builder: (context, pendingCount, _) {
                 return IconButton(
-                  tooltip: 'Agenda & Reminders',
+                  tooltip: 'Tasks & Reminders',
                   onPressed: widget.onNavigateToAgenda,
                   icon: Stack(
                     clipBehavior: Clip.none,
