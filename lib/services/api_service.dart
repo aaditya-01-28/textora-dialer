@@ -29,6 +29,7 @@ class ApiService {
   final StorageService _storage;
   final http.Client _client;
   Future<bool>? _refreshInFlight;
+  bool _refreshTokenRejected = false;
   bool _isFlushingQueue = false;
   VoidCallback? onSessionExpired;
 
@@ -58,7 +59,9 @@ class ApiService {
         final newHeaders = await _headers();
         res = await send(newHeaders).timeout(timeout);
       }
-      if (res.statusCode == 401) {
+      // Only log out when the refresh token itself was explicitly rejected (401/403)
+      // or missing — never wipe session on transient 5xx/timeout/429 server errors.
+      if (res.statusCode == 401 && _refreshTokenRejected) {
         await _handleSessionExpired();
       }
     }
@@ -115,8 +118,12 @@ class ApiService {
   }
 
   Future<bool> _doRefreshToken() async {
+    _refreshTokenRejected = false;
     final refresh = await _storage.getRefreshToken();
-    if (refresh == null || refresh.isEmpty) return false;
+    if (refresh == null || refresh.isEmpty) {
+      _refreshTokenRejected = true;
+      return false;
+    }
 
     final baseUrl = await _storage.getBaseUrl();
     final url = Uri.parse('$baseUrl/api/auth/refresh');
@@ -141,6 +148,8 @@ class ApiService {
           }
           return true;
         }
+      } else if (res.statusCode == 401 || res.statusCode == 403) {
+        _refreshTokenRejected = true;
       }
     } catch (_) {}
     return false;
@@ -335,7 +344,7 @@ class ApiService {
         if (refreshed) {
           response = await sendMultipart(await _storage.getToken());
         }
-        if (response.statusCode == 401) {
+        if (response.statusCode == 401 && _refreshTokenRejected) {
           await _handleSessionExpired();
           return null;
         }
