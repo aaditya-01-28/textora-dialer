@@ -210,7 +210,33 @@ class _CallHistoryScreenState extends State<CallHistoryScreen> {
     }
 
     final merged = callMap.values.toList();
-    final skipped = await _storage.getSkippedCalls();
+    final rawSkipped = await _storage.getSkippedCalls();
+    final skipped = <Map<String, dynamic>>[];
+    for (final item in rawSkipped) {
+      final call = item['call'] as CallSyncItem;
+      final sig = item['signature'] as String;
+      final cSuffix = suffixOf(call.phoneNumber);
+      final cTs = parseEpoch(call.callTimestamp);
+      final alreadyDisposedOnServer = serverList.any((s) {
+        if (suffixOf(s.phoneNumber) != cSuffix) return false;
+        final sTs = parseEpoch(s.callTimestamp);
+        final timeDiffMs = (sTs - cTs).abs();
+        final durMatch = (s.durationSeconds - call.durationSeconds).abs() <= 5;
+        final r = (s.remark ?? '').trim().toLowerCase();
+        final isPlaceholder =
+            r.isEmpty ||
+            r == 'na' ||
+            r == 'captured from sim dialer' ||
+            r.contains('auto-logged');
+        return timeDiffMs <= 5 * 60 * 1000 && durMatch && !isPlaceholder;
+      });
+      if (alreadyDisposedOnServer) {
+        await _storage.markCallSignatureProcessed(sig);
+        await _storage.removeSkippedCall(sig);
+      } else {
+        skipped.add(item);
+      }
+    }
 
     if (mounted) {
       setState(() {
